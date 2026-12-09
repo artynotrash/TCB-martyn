@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# clipper
+work/
+node_modules/
+worker/deploy.log
+worker/secrets.json
+.wrangler/

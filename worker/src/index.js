@@ -1,0 +1,511 @@
+// Cloudflare Worker: Telegram-бот управления нарезчиком (этап 1).
+//
+// Что делает:
+//   POST /telegram  — webhook Telegram (команды и кнопки), отвечает только владельцу;
+//   POST /report    — отчёт от GitHub Actions (сколько клипов отправлено), для /status;
+//   GET  /          — проверка, что Worker жив.
+//
+// Хранилище — Cloudflare KV (binding STATE):
+//   streamers           — JSON { login: { display, enabled, settings, added } }
+//   stats:YYYY-MM-DD    — JSON { runs, clips }
+//   twitch_token        — app access token Twitch (с TTL)
+//
+// Секреты (заливаются автоматически из GitHub Secrets при деплое):
+//   TELEGRAM_BOT_TOKEN, TELEGRAM_OWNER_ID, GH_DISPATCH_TOKEN,
+//   TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET
+// Переменные: GITHUB_REPO (owner/repo), GITHUB_REF (ветка, обычно main).
+
+export const DEFAULT_SETTINGS = {
+  min_len: 15, // секунд
+  max_len: 60, // секунд
+  max_clips: 8,
+  lang: "en", // язык заголовков (понадобится на этапе 3)
+  layout: "crop", // crop — кадр 9:16 на всю высоту; blur — широкий кадр с размытыми полосами
+};
+
+const LANGS = ["en", "ru", "de", "es", "fr", "pt", "it", "sv", "uk", "pl", "tr", "ja", "ko"];
+const RESERVED = new Set([
+  "videos", "directory", "settings", "p", "search", "downloads", "jobs", "turbo",
+  "subscriptions", "inventory", "wallet", "friends", "messages", "store", "prime",
+]);
+const LOGIN_RE = /^[a-z0-9_]{3,25}$/;
+const WORKFLOW_FILE = "process.yml";
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    try {
+      if (request.method === "POST" && url.pathname === "/telegram") {
+        return await handleTelegram(request, env, url);
+      }
+      if (request.method === "POST" && url.pathname === "/report") {
+        return await handleReport(request, env);
+      }
+      if (url.pathname === "/") {
+        return new Response("twitch-clipper-bot worker: ok");
+      }
+      return new Response("not found", { status: 404 });
+    } catch (err) {
+      console.error("worker error", err && err.stack ? err.stack : err);
+      // Telegram должен получить 200, иначе будет бесконечно повторять запрос.
+      return new Response("ok");
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Общие утилиты
+
+export async function sha256hex(text) {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function escapeHtml(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function parseTwitchLogins(text) {
+  const re = /(?:https?:\/\/)?(?:www\.|m\.)?twitch\.tv\/([A-Za-z0-9_]{3,25})(?![A-Za-z0-9_])/gi;
+  const out = [];
+  let m;
+  while ((m = re.exec(text || "")) !== null) {
+    const login = m[1].toLowerCase();
+    if (!RESERVED.has(login) && !out.includes(login)) out.push(login);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Хранилище
+
+async function loadStreamers(env) {
+  return (await env.STATE.get("streamers", "json")) || {};
+}
+
+async function saveStreamers(env, streamers) {
+  await env.STATE.put("streamers", JSON.stringify(streamers));
+}
+
+function settingsOf(entry) {
+  return { ...DEFAULT_SETTINGS, ...((entry && entry.settings) || {}) };
+}
+
+async function bumpStats(env, field, by = 1) {
+  const key = `stats:${today()}`;
+  const stats = (await env.STATE.get(key, "json")) || { runs: 0, clips: 0 };
+  stats[field] = (stats[field] || 0) + by;
+  await env.STATE.put(key, JSON.stringify(stats), { expirationTtl: 60 * 60 * 24 * 40 });
+}
+
+// ---------------------------------------------------------------------------
+// Telegram API
+
+async function tg(env, method, payload) {
+  const resp = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!data.ok && !String(data.description || "").includes("message is not modified")) {
+    console.error("telegram error", method, JSON.stringify(data));
+  }
+  return data;
+}
+
+function send(env, chatId, text, extra = {}) {
+  return tg(env, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    ...extra,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Twitch API (только чтобы проверить ник и взять красивое имя)
+
+async function twitchToken(env) {
+  const cached = await env.STATE.get("twitch_token");
+  if (cached) return cached;
+  const resp = await fetch("https://id.twitch.tv/oauth2/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: env.TWITCH_CLIENT_ID,
+      client_secret: env.TWITCH_CLIENT_SECRET,
+      grant_type: "client_credentials",
+    }),
+  });
+  if (!resp.ok) throw new Error(`twitch token ${resp.status}`);
+  const data = await resp.json();
+  const ttl = Math.max(60, Math.min(data.expires_in - 3600, 60 * 60 * 24 * 30));
+  await env.STATE.put("twitch_token", data.access_token, { expirationTtl: ttl });
+  return data.access_token;
+}
+
+// Возвращает {login, display} | null (нет такого канала) | undefined (проверить не удалось).
+async function twitchLookup(env, login) {
+  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) return undefined;
+  try {
+    const token = await twitchToken(env);
+    const resp = await fetch(`https://api.twitch.tv/helix/users?login=${encodeURIComponent(login)}`, {
+      headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: `Bearer ${token}` },
+    });
+    if (resp.status === 401) await env.STATE.delete("twitch_token");
+    if (!resp.ok) return undefined;
+    const data = await resp.json();
+    const u = data.data && data.data[0];
+    return u ? { login: u.login, display: u.display_name } : null;
+  } catch (e) {
+    console.error("twitch lookup failed", e);
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GitHub Actions
+
+function ghHeaders(env) {
+  return {
+    Authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "twitch-clipper-bot-worker",
+  };
+}
+
+async function dispatchRun(env, origin, login, settings) {
+  const resp = await fetch(
+    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+    {
+      method: "POST",
+      headers: { ...ghHeaders(env), "content-type": "application/json" },
+      body: JSON.stringify({
+        ref: env.GITHUB_REF || "main",
+        inputs: {
+          streamer: login,
+          settings: JSON.stringify(settings),
+          report_url: `${origin}/report`,
+        },
+      }),
+    },
+  );
+  if (resp.status !== 204) {
+    const body = await resp.text();
+    throw new Error(`GitHub ответил ${resp.status}: ${body.slice(0, 300)}`);
+  }
+}
+
+async function listRuns(env) {
+  const resp = await fetch(
+    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=15`,
+    { headers: ghHeaders(env) },
+  );
+  if (!resp.ok) throw new Error(`GitHub ответил ${resp.status}`);
+  const data = await resp.json();
+  return data.workflow_runs || [];
+}
+
+// ---------------------------------------------------------------------------
+// Клавиатуры и тексты
+
+export function listKeyboard(streamers) {
+  const rows = Object.keys(streamers)
+    .sort()
+    .map((login) => {
+      const s = streamers[login];
+      return [
+        { text: `${s.enabled ? "✅" : "⬜"} ${s.display || login}`, callback_data: `t|${login}` },
+        { text: "⚙️", callback_data: `o|${login}` },
+      ];
+    });
+  return { inline_keyboard: rows };
+}
+
+function listText(streamers) {
+  const n = Object.keys(streamers).length;
+  if (!n) {
+    return "Список пуст. Пришли ссылку вида <code>twitch.tv/ник</code>, чтобы добавить стримера.";
+  }
+  const on = Object.values(streamers).filter((s) => s.enabled).length;
+  return (
+    `<b>Стримеры</b> (${on} из ${n} включены)\n` +
+    "Нажми на имя, чтобы включить ✅ или выключить ⬜ нарезку. ⚙️ — настройки."
+  );
+}
+
+export function settingsText(login, entry) {
+  const s = settingsOf(entry);
+  const layout = s.layout === "blur" ? "широкий кадр + размытые полосы" : "кадр 9:16 на всю высоту";
+  return (
+    `⚙️ <b>${escapeHtml((entry && entry.display) || login)}</b> ` +
+    `(${entry && entry.enabled ? "✅ нарезка включена" : "⬜ нарезка выключена"})\n\n` +
+    `Длина клипа: <b>${s.min_len}–${s.max_len} с</b>\n` +
+    `Максимум клипов за стрим: <b>${s.max_clips}</b>\n` +
+    `Язык заголовков: <b>${s.lang}</b>\n` +
+    `Вёрстка: <b>${layout}</b>`
+  );
+}
+
+export function settingsKeyboard(login, entry) {
+  const s = settingsOf(entry);
+  const b = (text, field, op) => ({ text, callback_data: `s|${login}|${field}|${op}` });
+  return {
+    inline_keyboard: [
+      [b("Мин. −5 с", "min_len", "-5"), b(`мин ${s.min_len}`, "noop", "0"), b("Мин. +5 с", "min_len", "+5")],
+      [b("Макс. −5 с", "max_len", "-5"), b(`макс ${s.max_len}`, "noop", "0"), b("Макс. +5 с", "max_len", "+5")],
+      [b("Клипов −1", "max_clips", "-1"), b(`${s.max_clips} шт`, "noop", "0"), b("Клипов +1", "max_clips", "+1")],
+      [b(`Язык: ${s.lang} ▸`, "lang", "next"), b(s.layout === "blur" ? "Вёрстка: размытие ▸" : "Вёрстка: 9:16 ▸", "layout", "next")],
+      [
+        { text: "▶️ Запустить сейчас", callback_data: `r|${login}` },
+        { text: "🗑 Удалить", callback_data: `d|${login}` },
+      ],
+    ],
+  };
+}
+
+export function applySetting(settings, field, op) {
+  const s = { ...DEFAULT_SETTINGS, ...settings };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  if (field === "min_len") s.min_len = clamp(s.min_len + Number(op), 5, s.max_len - 5);
+  else if (field === "max_len") s.max_len = clamp(s.max_len + Number(op), s.min_len + 5, 180);
+  else if (field === "max_clips") s.max_clips = clamp(s.max_clips + Number(op), 1, 20);
+  else if (field === "lang") s.lang = LANGS[(LANGS.indexOf(s.lang) + 1) % LANGS.length];
+  else if (field === "layout") s.layout = s.layout === "blur" ? "crop" : "blur";
+  return s;
+}
+
+const HELP = [
+  "<b>Нарезчик стримов Twitch</b> — этап 1: клипы зрителей → вертикальные видео.",
+  "",
+  "• Пришли ссылку <code>twitch.tv/ник</code> — добавлю стримера (нарезка сразу включена).",
+  "• /list — список стримеров с галочками ✅ / ⬜.",
+  "• /settings ник — длина клипа, сколько клипов, язык, вёрстка.",
+  "• /run ник — обработать последний стрим сейчас. /run без ника — всех включённых.",
+  "• /status — что сейчас в обработке и сколько клипов за сегодня.",
+  "• /example — появится на этапе 4.",
+].join("\n");
+
+// ---------------------------------------------------------------------------
+// Обработчики
+
+async function handleTelegram(request, env, url) {
+  const expected = await sha256hex(`tg-webhook:${env.TELEGRAM_BOT_TOKEN}`);
+  if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== expected) {
+    return new Response("forbidden", { status: 403 });
+  }
+  const update = await request.json();
+  const owner = String(env.TELEGRAM_OWNER_ID || "").trim();
+
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    if (String(cq.from && cq.from.id) !== owner) return new Response("ok");
+    await handleCallback(env, url.origin, cq);
+    return new Response("ok");
+  }
+
+  const msg = update.message || update.edited_message;
+  if (!msg || String(msg.from && msg.from.id) !== owner) return new Response("ok");
+  await handleMessage(env, url.origin, msg);
+  return new Response("ok");
+}
+
+async function handleMessage(env, origin, msg) {
+  const chatId = msg.chat.id;
+  const text = (msg.text || msg.caption || "").trim();
+  const [rawCmd, ...args] = text.split(/\s+/);
+  const cmd = rawCmd.startsWith("/") ? rawCmd.split("@")[0].toLowerCase() : "";
+  const argLogin = args[0] ? (parseTwitchLogins(args[0])[0] || args[0].replace(/^@/, "").toLowerCase()) : "";
+
+  if (cmd === "/start" || cmd === "/help") return send(env, chatId, HELP);
+
+  if (cmd === "/list") {
+    const streamers = await loadStreamers(env);
+    return send(env, chatId, listText(streamers), { reply_markup: listKeyboard(streamers) });
+  }
+
+  if (cmd === "/settings") {
+    const streamers = await loadStreamers(env);
+    if (!argLogin) {
+      return send(env, chatId, "Напиши так: <code>/settings ник</code>. Или открой /list и нажми ⚙️.");
+    }
+    if (!streamers[argLogin]) return send(env, chatId, `Стримера <b>${escapeHtml(argLogin)}</b> нет в списке.`);
+    return send(env, chatId, settingsText(argLogin, streamers[argLogin]), {
+      reply_markup: settingsKeyboard(argLogin, streamers[argLogin]),
+    });
+  }
+
+  if (cmd === "/run") return runCommand(env, origin, chatId, argLogin);
+
+  if (cmd === "/status") return statusCommand(env, chatId);
+
+  if (cmd === "/example") {
+    return send(env, chatId, "Профиль стиля по примерам появится на этапе 4. Пока работает этап 1 — клипы зрителей.");
+  }
+
+  const logins = parseTwitchLogins(text);
+  if (logins.length) return addStreamers(env, chatId, logins);
+
+  if (cmd) return send(env, chatId, "Не знаю такую команду.\n\n" + HELP);
+  return send(env, chatId, "Пришли ссылку <code>twitch.tv/ник</code> или команду. /help — подсказка.");
+}
+
+async function addStreamers(env, chatId, logins) {
+  const streamers = await loadStreamers(env);
+  const lines = [];
+  for (const raw of logins) {
+    if (!LOGIN_RE.test(raw)) {
+      lines.push(`⚠️ ${escapeHtml(raw)} — странный ник, пропустил`);
+      continue;
+    }
+    const info = await twitchLookup(env, raw);
+    if (info === null) {
+      lines.push(`❌ ${escapeHtml(raw)} — такого канала на Twitch нет`);
+      continue;
+    }
+    const login = info ? info.login : raw;
+    const display = info ? info.display : raw;
+    if (streamers[login]) {
+      streamers[login].enabled = true;
+      lines.push(`✅ ${escapeHtml(display)} уже в списке — нарезка включена`);
+    } else {
+      streamers[login] = { display, enabled: true, settings: { ...DEFAULT_SETTINGS }, added: today() };
+      lines.push(`✅ ${escapeHtml(display)} добавлен, нарезка включена`);
+    }
+  }
+  await saveStreamers(env, streamers);
+  lines.push("", "Запустить сразу: /run " + logins[0] + "  ·  Список: /list");
+  return send(env, chatId, lines.join("\n"));
+}
+
+async function runCommand(env, origin, chatId, login) {
+  if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) {
+    return send(env, chatId, "❌ Не настроен GH_DISPATCH_TOKEN — см. README, шаг про GitHub-токен.");
+  }
+  const streamers = await loadStreamers(env);
+  let targets;
+  if (login) {
+    if (!LOGIN_RE.test(login)) return send(env, chatId, "Странный ник. Пример: <code>/run xqc</code>");
+    targets = [login];
+  } else {
+    targets = Object.keys(streamers).filter((l) => streamers[l].enabled);
+    if (!targets.length) return send(env, chatId, "Нет включённых стримеров. Добавь ссылкой или включи в /list.");
+  }
+  const ok = [];
+  const failed = [];
+  for (const l of targets) {
+    try {
+      await dispatchRun(env, origin, l, settingsOf(streamers[l]));
+      ok.push(l);
+    } catch (e) {
+      failed.push(`${l}: ${e.message}`);
+    }
+  }
+  if (ok.length) await bumpStats(env, "runs", ok.length);
+  const lines = [];
+  if (ok.length) {
+    lines.push(`▶️ Запустил обработку: <b>${ok.map(escapeHtml).join(", ")}</b>`);
+    lines.push("Клипы придут сюда через 3–10 минут. Ход работы — /status.");
+  }
+  if (failed.length) lines.push("❌ Не получилось:\n" + failed.map(escapeHtml).join("\n"));
+  return send(env, chatId, lines.join("\n"));
+}
+
+async function statusCommand(env, chatId) {
+  const stats = (await env.STATE.get(`stats:${today()}`, "json")) || { runs: 0, clips: 0 };
+  const lines = [`<b>Статус</b> (сегодня, UTC: ${today()})`, `Запусков: ${stats.runs || 0}, клипов отправлено: ${stats.clips || 0}`, ""];
+  try {
+    const runs = await listRuns(env);
+    const active = runs.filter((r) => r.status !== "completed");
+    const done = runs.filter((r) => r.status === "completed").slice(0, 5);
+    const icon = { success: "✅", failure: "❌", cancelled: "⏹", skipped: "⏭" };
+    lines.push(active.length ? "<b>В обработке:</b>" : "Сейчас ничего не обрабатывается.");
+    for (const r of active) {
+      lines.push(`⏳ ${escapeHtml(r.display_title)} — ${r.status === "queued" ? "в очереди" : "идёт"}`);
+    }
+    if (done.length) {
+      lines.push("", "<b>Последние:</b>");
+      for (const r of done) {
+        lines.push(`${icon[r.conclusion] || "•"} <a href="${r.html_url}">${escapeHtml(r.display_title)}</a>`);
+      }
+    }
+  } catch (e) {
+    lines.push(`Не смог спросить GitHub: ${escapeHtml(e.message)}`);
+  }
+  lines.push(
+    "",
+    "<b>Лимиты</b>: GitHub Actions в публичном репозитории — без лимита минут; " +
+      "Cloudflare KV — 1000 записей в день (бот тратит 1–3 на действие).",
+  );
+  return send(env, chatId, lines.join("\n"));
+}
+
+async function handleCallback(env, origin, cq) {
+  const [kind, login, field, op] = String(cq.data || "").split("|");
+  const chatId = cq.message && cq.message.chat.id;
+  const messageId = cq.message && cq.message.message_id;
+  const streamers = await loadStreamers(env);
+  const entry = streamers[login];
+  let toast = "";
+
+  if (kind === "t") {
+    if (entry) {
+      entry.enabled = !entry.enabled;
+      await saveStreamers(env, streamers);
+      toast = entry.enabled ? "Нарезка включена" : "Нарезка выключена";
+    }
+    await tg(env, "editMessageText", {
+      chat_id: chatId, message_id: messageId, text: listText(streamers),
+      parse_mode: "HTML", reply_markup: listKeyboard(streamers),
+    });
+  } else if (kind === "o") {
+    if (entry) {
+      await send(env, chatId, settingsText(login, entry), { reply_markup: settingsKeyboard(login, entry) });
+    } else toast = "Стримера уже нет в списке";
+  } else if (kind === "s") {
+    if (!entry) toast = "Стримера уже нет в списке";
+    else if (field !== "noop") {
+      entry.settings = applySetting(entry.settings, field, op);
+      await saveStreamers(env, streamers);
+      await tg(env, "editMessageText", {
+        chat_id: chatId, message_id: messageId, text: settingsText(login, entry),
+        parse_mode: "HTML", reply_markup: settingsKeyboard(login, entry),
+      });
+      toast = "Сохранено";
+    }
+  } else if (kind === "r") {
+    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Запускаю…" });
+    await runCommand(env, origin, chatId, login);
+    return;
+  } else if (kind === "d") {
+    if (entry) {
+      delete streamers[login];
+      await saveStreamers(env, streamers);
+      await tg(env, "editMessageText", {
+        chat_id: chatId, message_id: messageId,
+        text: `🗑 ${escapeHtml(entry.display || login)} удалён из списка. Вернуть — пришли ссылку twitch.tv/${login}`,
+        parse_mode: "HTML",
+      });
+    }
+    toast = "Удалено";
+  }
+  await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: toast });
+}
+
+async function handleReport(request, env) {
+  const expected = await sha256hex(`report:${env.TELEGRAM_BOT_TOKEN}`);
+  if (request.headers.get("X-Report-Secret") !== expected) {
+    return new Response("forbidden", { status: 403 });
+  }
+  const body = await request.json().catch(() => ({}));
+  const clips = Number(body.clips) || 0;
+  if (clips > 0) await bumpStats(env, "clips", clips);
+  return new Response("ok");
+}

@@ -1,0 +1,114 @@
+# Разворачивает Telegram-бота (Cloudflare Worker) — без компьютера.
+# Запускается сам при изменениях в worker/ на ветке main,
+# или вручную: Actions → "Deploy bot (Cloudflare Worker)" → Run workflow.
+#
+# Что делает: проверяет секреты → создаёт хранилище KV (если его нет) →
+# заливает Worker → передаёт ему секреты → подключает Telegram webhook.
+name: Deploy bot (Cloudflare Worker)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - ".github/workflows/deploy-worker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+      TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+      TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+      GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+      KV_TITLE: tcb_state
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check secrets
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TELEGRAM_BOT_TOKEN TELEGRAM_OWNER_ID \
+                      TWITCH_CLIENT_ID TWITCH_CLIENT_SECRET GH_DISPATCH_TOKEN; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Не хватает секретов в GitHub (Settings → Secrets and variables → Actions):$missing"
+            exit 1
+          fi
+
+      - name: Test worker
+        run: node --test test/*.test.js
+
+      - name: Create KV storage if missing
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces"
+          auth="Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          list=$(curl -sf -H "$auth" "${api}?per_page=100") || { echo "::error::Cloudflare не пускает: проверь CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          id=$(echo "$list" | jq -r --arg t "$KV_TITLE" '.result[] | select(.title == $t) | .id' | head -1)
+          if [ -z "$id" ]; then
+            id=$(curl -sf -X POST -H "$auth" -H "Content-Type: application/json" \
+                 -d "{\"title\":\"${KV_TITLE}\"}" "$api" | jq -r '.result.id')
+            echo "Создано хранилище KV ${KV_TITLE}: $id"
+          fi
+          [ -n "$id" ] && [ "$id" != "null" ] || { echo "::error::Не удалось создать KV"; exit 1; }
+          sed -i "s/__KV_ID__/${id}/" wrangler.toml
+
+      - name: Deploy worker
+        run: |
+          npx --yes wrangler@4 deploy \
+            --var "GITHUB_REPO:${{ github.repository }}" \
+            --var "GITHUB_REF:${{ github.event.repository.default_branch }}" 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          if [ -z "$url" ]; then
+            echo "::error::Не нашёл адрес Worker. Если в логе есть слово 'subdomain' — открой в Cloudflare раздел Workers & Pages и выбери поддомен workers.dev, потом перезапусти."
+            exit 1
+          fi
+          echo "WORKER_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Upload secrets to worker
+        run: |
+          node -e '
+            const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_OWNER_ID","TWITCH_CLIENT_ID","TWITCH_CLIENT_SECRET","GH_DISPATCH_TOKEN"];
+            const out = {}; for (const n of names) out[n] = process.env[n].trim();
+            require("fs").writeFileSync("secrets.json", JSON.stringify(out));
+          '
+          npx --yes wrangler@4 secret bulk secrets.json
+          rm -f secrets.json
+
+      - name: Connect Telegram webhook
+        run: |
+          secret=$(printf '%s' "tg-webhook:${TELEGRAM_BOT_TOKEN}" | sha256sum | cut -c1-64)
+          tg="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
+          curl -sf "$tg/setWebhook" \
+            --data-urlencode "url=${WORKER_URL}/telegram" \
+            --data-urlencode "secret_token=${secret}" \
+            --data-urlencode 'allowed_updates=["message","callback_query"]' \
+            --data-urlencode "drop_pending_updates=true" | jq .
+          curl -sf "$tg/setMyCommands" -H "Content-Type: application/json" -d '{"commands":[
+            {"command":"list","description":"Стримеры и галочки"},
+            {"command":"run","description":"Обработать последний стрим: /run ник"},
+            {"command":"settings","description":"Настройки стримера: /settings ник"},
+            {"command":"status","description":"Что в обработке"},
+            {"command":"example","description":"Пример стиля (этап 4)"},
+            {"command":"help","description":"Подсказка"}]}' | jq .ok
+          curl -sf "$tg/sendMessage" --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
+            --data-urlencode "text=✅ Бот развёрнут и подключён. Пришли ссылку twitch.tv/ник, чтобы добавить стримера. /help — подсказка." > /dev/null \
+            || echo "::warning::Не смог написать тебе в Telegram. Открой бота и нажми Start, потом перезапусти этот workflow."

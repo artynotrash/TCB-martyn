@@ -1,0 +1,68 @@
+# Обработка одного стримера: клипы зрителей → вертикальные видео → Telegram.
+# Запускается ботом (команда /run) через workflow_dispatch, либо вручную
+# во вкладке Actions → "Process streamer" → Run workflow.
+name: Process streamer
+run-name: "clips: ${{ inputs.streamer }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      streamer:
+        description: "Ник на Twitch"
+        required: true
+      settings:
+        description: "Настройки стримера (JSON, можно оставить пустым)"
+        required: false
+        default: ""
+      report_url:
+        description: "Служебное: адрес Worker для отчёта"
+        required: false
+        default: ""
+
+concurrency:
+  group: process-${{ inputs.streamer }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+      TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+      IN_STREAMER: ${{ inputs.streamer }}
+      IN_SETTINGS: ${{ inputs.settings }}
+      IN_REPORT_URL: ${{ inputs.report_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | head -1
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Process
+        run: python -m clipper.run --streamer "$IN_STREAMER" --settings "$IN_SETTINGS" --report-url "$IN_REPORT_URL" --workdir work
+
+      - name: Tell Telegram about the failure
+        if: failure()
+        run: |
+          curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
+            --data-urlencode "text=❌ Обработка ${IN_STREAMER} упала. Лог: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > /dev/null
