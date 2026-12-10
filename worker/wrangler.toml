@@ -1,0 +1,14 @@
+# Конфиг Cloudflare Worker. Деплоится автоматически workflow'ом
+# .github/workflows/deploy-worker.yml — руками ничего менять не нужно.
+# __KV_ID__ подставляется при деплое (namespace "tcb_state" создаётся сам).
+name = "twitch-clipper-bot"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "__KV_ID__"
+
+[observability]
+enabled = true

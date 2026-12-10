@@ -1,0 +1,37 @@
+# Единый файл настроек нарезчика.
+# Настройки конкретного стримера (длина клипа, сколько клипов, язык, вёрстка)
+# меняются в Telegram через /settings и перекрывают значения по умолчанию ниже.
+
+defaults:
+  min_len: 15          # минимальная длина клипа, секунд
+  max_len: 60          # максимальная длина клипа, секунд
+  max_clips: 8         # сколько клипов присылать за стрим
+  lang: en             # язык заголовков (этап 3)
+  layout: crop         # crop — кадр 9:16 на всю высоту; blur — широкий кадр с размытыми полосами
+
+clips:
+  merge_window_sec: 30   # клипы зрителей ближе 30 с друг к другу считаются одним моментом
+  no_vod_lookback_hours: 48  # если VOD нет — берём клипы за последние N часов
+
+render:
+  width: 1080
+  height: 1920
+  blur_zoom: 1.35        # насколько широкий кадр в режиме blur (1.0 = весь кадр по ширине)
+  max_file_mb: 48        # лимит Telegram для бота — 50 МБ, оставляем запас
+  max_video_kbps: 8000
+  audio_kbps: 128
+  preset: veryfast
+
+# Ниже — заготовки для следующих этапов (пока не используются).
+signals:               # веса сигналов при поиске моментов (этап 2)
+  viewer_clips: 3.0
+  chat_spike: 2.0
+  loudness: 1.0
+  speech: 1.0
+chat:
+  spike_window_sec: 10
+  spike_ratio: 3.0
+  reaction_emotes: [KEKW, LUL, OMEGALUL, Pog, PogChamp, W, L, "?"]
+ai:
+  provider: gemini     # этап 3: gemini | claude (новый файл-провайдер)
+  model: gemini-flash-latest

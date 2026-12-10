@@ -1,0 +1,44 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from clipper.render import crop_window, probe, render_vertical, video_bitrate_kbps
+
+
+def test_crop_window_center_and_clamp():
+    assert crop_window(1920, 1080) == (606, 1080, 657)
+    assert crop_window(1920, 1080, center_x=0)[2] == 0
+    assert crop_window(1920, 1080, center_x=1920)[2] == 1920 - 606
+    assert crop_window(500, 1080)[0] == 500  # уже узкий кадр — не шире исходника
+
+
+def test_bitrate_fits_limit():
+    for dur in (15, 60, 180):
+        kbps = video_bitrate_kbps(dur, max_mb=48, audio_kbps=128)
+        assert (kbps + 128) * dur / 8 / 1024 < 48
+
+
+@pytest.fixture(scope="module")
+def sample(tmp_path_factory):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg не установлен")
+    path = tmp_path_factory.mktemp("v") / "sample.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=6",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+        "-c:v", "libx264", "-c:a", "aac", "-shortest", str(path),
+    ], check=True)
+    return path
+
+
+@pytest.mark.parametrize("layout", ["crop", "blur"])
+def test_render_vertical(sample, tmp_path, layout):
+    out = render_vertical(sample, tmp_path / f"{layout}.mp4", start=1, duration=4, layout=layout,
+                          cfg={"preset": "ultrafast"})
+    info = probe(Path(out))
+    assert (info["width"], info["height"]) == (1080, 1920)
+    assert info["has_audio"]
+    assert 3.5 < info["duration"] < 4.6

@@ -1,0 +1,87 @@
+"""Рендер вертикального клипа 1080×1920 (H.264 + AAC) с подбором битрейта под лимит Telegram.
+
+Этап 1: рамка 9:16 стоит по центру (crop) или широкий кадр с размытыми полосами (blur).
+Слежение за людьми (MediaPipe) и плашка с заголовком — этапы 2 и 3.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+
+def probe(path: Path) -> dict:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    data = json.loads(out)
+    video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
+    has_audio = any(s.get("codec_type") == "audio" for s in data.get("streams", []))
+    return {
+        "width": int(video.get("width", 0)),
+        "height": int(video.get("height", 0)),
+        "duration": float(data.get("format", {}).get("duration", 0) or 0),
+        "has_audio": has_audio,
+    }
+
+
+def crop_window(src_w: int, src_h: int, center_x: float | None = None) -> tuple[int, int, int]:
+    """Рамка 9:16 на всю высоту кадра: (ширина, высота, x). Только горизонтальный сдвиг."""
+    w = min(src_w, int(src_h * 9 / 16) // 2 * 2)
+    cx = src_w / 2 if center_x is None else center_x
+    x = int(round(cx - w / 2))
+    x = max(0, min(src_w - w, x))
+    return w, src_h, x
+
+
+def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920,
+                 blur_zoom: float = 1.35) -> str:
+    if layout == "blur":
+        fg_w = int(out_w * blur_zoom) // 2 * 2
+        return (
+            f"[0:v]split=2[bgsrc][fgsrc];"
+            f"[bgsrc]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
+            f"crop={out_w}:{out_h},boxblur=luma_radius=30:luma_power=2,eq=brightness=-0.08[bg];"
+            f"[fgsrc]scale={fg_w}:-2:flags=lanczos,crop={out_w}:ih[fg];"
+            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]"
+        )
+    w, h, x = crop_window(src_w, src_h)
+    return f"[0:v]crop={w}:{h}:{x}:0,scale={out_w}:{out_h}:flags=lanczos,setsar=1,format=yuv420p[v]"
+
+
+def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 128, max_kbps: int = 8000) -> int:
+    """Битрейт видео, при котором файл гарантированно влезет в max_mb."""
+    duration = max(duration, 1.0)
+    budget_kbps = max_mb * 8 * 1024 / duration * 0.92  # 8% запас на контейнер и пики
+    return int(max(500, min(max_kbps, budget_kbps - audio_kbps)))
+
+
+def render_vertical(src: Path, dst: Path, start: float, duration: float, layout: str, cfg: dict) -> Path:
+    info = probe(src)
+    out_w, out_h = cfg.get("width", 1080), cfg.get("height", 1920)
+    max_mb = cfg.get("max_file_mb", 48)
+    audio_kbps = cfg.get("audio_kbps", 128)
+    kbps = video_bitrate_kbps(duration, max_mb, audio_kbps, cfg.get("max_video_kbps", 8000))
+    vf = video_filter(info["width"], info["height"], layout, out_w, out_h, cfg.get("blur_zoom", 1.35))
+
+    for _ in range(3):
+        cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{duration:.3f}",
+            "-filter_complex", vf, "-map", "[v]",
+        ]
+        if info["has_audio"]:
+            cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-ac", "2"]
+        cmd += [
+            "-c:v", "libx264", "-preset", cfg.get("preset", "veryfast"), "-profile:v", "high",
+            "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.3)}k", "-bufsize", f"{kbps * 2}k",
+            "-movflags", "+faststart", str(dst),
+        ]
+        subprocess.run(cmd, check=True)
+        size_mb = dst.stat().st_size / 1024 / 1024
+        if size_mb <= max_mb:
+            return dst
+        kbps = int(kbps * max_mb / size_mb * 0.85)
+    raise RuntimeError(f"Не удалось ужать клип до {max_mb} МБ")
+
