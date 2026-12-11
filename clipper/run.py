@@ -15,8 +15,10 @@ import secrets
 import sys
 import tempfile
 import time
+import threading
 import traceback
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -32,8 +34,8 @@ from .render import output_size, probe, render_vertical
 from .webcam import clean_split, default_split, detect_webcam
 from .speech import Transcriber, snap_bounds, transcript_text
 from .telegram import Telegram, esc
-from .twitch import (Twitch, download_chat, download_clip, parse_chat, vod_audio_url, vod_stream_url,
-                     vod_timecode)
+from .twitch import (Twitch, download_chat, download_clip, parse_chat, raw_format, vod_audio_url,
+                     vod_stream_url, vod_timecode)
 
 
 def env(name: str) -> str:
@@ -318,7 +320,16 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
     info = probe(vod_url)
     speech_cfg = config.get("speech", {})
     render_cfg = config.get("render", {})
-    raw_pad = float(config.get("clips", {}).get("raw_padding_sec", 15))
+    clips_cfg = config.get("clips", {})
+    raw_pad = float(clips_cfg.get("raw_padding_sec", 15))
+    # сырые фрагменты — из потока 720p30: в разы быстрее; готовый клип редактор режет в полном качестве
+    raw_url = vod_url
+    if int(clips_cfg.get("raw_height", 720) or 0):
+        try:
+            raw_url = vod_stream_url(stream.video_id, raw_format(int(clips_cfg.get("raw_height", 720))))
+        except Exception as e:  # noqa: BLE001 — нет такого потока: режем из основного
+            print("raw stream:", e)
+    raw_info = info if raw_url == vod_url else probe(raw_url)
     tg.message(tr("found", found=len(candidates), n=len(top), pad=f"{raw_pad:.0f}")
                + (f"\n⚠️ {'; '.join(notes)}" if notes else ""))
 
@@ -326,13 +337,16 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
     min_len, max_len = float(settings["min_len"]), float(settings["max_len"])
 
     sent = 0
-    for idx, c in enumerate(top, 1):
-        progress.step(4, detail=tr("clip_progress", i=idx, n=len(top)), pct=100 * (idx - 1) / len(top))
+    done = 0
+    lock = threading.Lock()
+
+    def one(idx: int, c) -> None:
+        nonlocal sent, done
         try:
             # 1. Речь вокруг момента → границы на паузах
             words = []
             try:
-                words = transcriber.words(vod_url, c.start - 15, (c.end - c.start) + 30)
+                words = transcriber.words(raw_url, c.start - 15, (c.end - c.start) + 30)
             except Exception:  # noqa: BLE001 — без речи режем по предварительным границам
                 traceback.print_exc()
             start, end = snap_bounds(c.start, c.end, words, min_len, max_len, speech_cfg)
@@ -348,24 +362,36 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
                 lines.append(f"💬 «{esc(said)}»")
             lines.append(tr("raw_hint", pad=f"{raw_pad:.0f}"))
             raw = workdir / f"{idx:02d}_raw.mp4"
-            render_vertical(vod_url, raw, raw_start, raw_dur, "original", render_cfg, info=info)
+            render_vertical(raw_url, raw, raw_start, raw_dur, "original", render_cfg, info=raw_info)
             rd = probe(raw)
             result = tg.video(raw, "\n".join(lines), width=rd["width"], height=rd["height"], duration=raw_dur)
-            sent += 1
+            with lock:
+                sent += 1
             if sink:
                 extra, media = clip_media(raw, raw_dur, (start - raw_start, end - raw_start), rd["width"],
                                           rd["height"], config.get("framing", {}), workdir, f"{idx:02d}")
-                sink({
-                    "id": clip_id(settings.get("job_id"), idx), "kind": kind, "display": display,
-                    "video_id": stream.video_id, "vod": True, "n": idx,
-                    "win": [round(raw_start, 2), round(raw_start + raw_dur, 2)],
-                    "sel": [round(start, 2), round(end, 2)], "src": [info["width"], info["height"]],
-                    "quote": said[:200], "why": c.describe(tr.lang)[:120], "score": round(c.score, 1),
-                    "stream_title": (stream.title or "")[:100], **sent_info(result), **extra,
-                }, media)
+                with lock:  # Worker хранит список клипов целиком — отправляем по одному
+                    sink({
+                        "id": clip_id(settings.get("job_id"), idx), "kind": kind, "display": display,
+                        "video_id": stream.video_id, "vod": True, "n": idx,
+                        "win": [round(raw_start, 2), round(raw_start + raw_dur, 2)],
+                        "sel": [round(start, 2), round(end, 2)], "src": [info["width"], info["height"]],
+                        "quote": said[:200], "why": c.describe(tr.lang)[:120], "score": round(c.score, 1),
+                        "stream_title": (stream.title or "")[:100], **sent_info(result), **extra,
+                    }, media)
         except Exception as e:  # noqa: BLE001 — один сломанный момент не останавливает остальные
             traceback.print_exc()
             tg.message(tr("moment_failed", i=idx, link=vod_link(stream.video_id, c.start), err=esc(str(e)[:300])))
+        finally:
+            with lock:
+                done += 1
+                progress.step(4, detail=tr("clip_progress", i=min(done + 1, len(top)), n=len(top)), pct=100 * done / len(top))
+
+    # несколько клипов сразу: пока один кодируется, следующий слушает речь (ядер у сервера 4)
+    progress.step(4, detail=tr("clip_progress", i=1, n=len(top)), pct=0)
+    workers = max(1, int(clips_cfg.get("parallel", 2)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(lambda a: one(*a), enumerate(top, 1)))
     tg.message(tr("done", display=esc(display), sent=sent, total=len(top)))
     progress.finish(sent, len(top), tr("sent_of", sent=sent, total=len(top)))
     return sent

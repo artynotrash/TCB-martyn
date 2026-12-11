@@ -94,13 +94,15 @@ def _fake_vod(monkeypatch, n_candidates=12):
     from datetime import datetime, timezone
     from types import SimpleNamespace
     from clipper.detect import Candidate, Event
-    renders = []
+    renders = type("Renders", (list,), {})()  # слои рендера; .srcs — откуда резали
+    srcs = renders.srcs = []
     cands = [Candidate(peak=100.0 * i + 50, start=100.0 * i + 40, end=100.0 * i + 70, score=3 - i * 0.1, signals={"loudness": Event(100.0 * i + 50, 1.0, "loudness", {"db": 14})})
              for i in range(n_candidates)]
     monkeypatch.setattr(run, "find_candidates", lambda *a, **k: (cands, []))
     monkeypatch.setattr(run, "Transcriber", lambda cfg: SimpleNamespace(words=lambda *a: []))
-    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, *a, **k: renders.append(layout))
+    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, *a, **k: renders.append(layout) or srcs.append(src))
     monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080})
+    monkeypatch.setattr(run, "vod_stream_url", lambda vid, fmt=None: "https://hls720" if fmt and "720" in fmt else "https://hls")
     monkeypatch.setattr(run, "sample_people", lambda *a: [])
     monkeypatch.setattr(run, "plan_crop", lambda *a: None)
     monkeypatch.setattr(run, "clip_media", lambda raw, dur, moment, w, h, cfg, wd, name: (
@@ -128,13 +130,15 @@ def test_manual_cut_sends_raw_and_records_clips(monkeypatch, tmp_path):
     assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path,
                            sink=lambda r, m=None: (records.append(r), media.append(m))) == 3
     assert renders == ["original"] * 3  # всё сырое: вертикальный клип собирается в редакторе
+    assert renders.srcs == ["https://hls720"] * 3  # сырые фрагменты — из лёгкого потока 720p30
     assert len(tg.videos) == 3 and all("raw fragment" in c for c in tg.videos)
     assert "Found 12 moments" in tg.messages[1] and "loudness +14 dB" in tg.videos[0]
-    r = records[0]
+    r = next(x for x in records if x["id"] == "job12301")  # клипы делаются параллельно — порядок любой
+    assert sorted(x["id"] for x in records) == ["job12301", "job12302", "job12303"]
     assert r["id"] == "job12301" and r["kind"] == "cut" and r["video_id"] == "v1" and r["vod"]
     assert r["win"] == [25.0, 85.0] and r["sel"] == [40.0, 70.0]  # момент ±15 с
     assert r["src"] == [1920, 1080] and r["track"] == [[0.0, 0.5]]
-    assert media[0] == {"v": Path("01.mp4"), "p": None}  # превью для редактора
+    assert {"v": Path("01.mp4"), "p": None} in media  # превью для редактора
 
 
 class FakeTgSent(FakeTg):

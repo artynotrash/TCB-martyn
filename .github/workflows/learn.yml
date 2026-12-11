@@ -31,13 +31,29 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Runner image (for the package cache)
+        id: img
+        run: echo "v=${ImageOS:-linux}-${ImageVersion:-0}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache ffmpeg packages
+        uses: actions/cache@v4
+        with:
+          path: ~/debs
+          key: debs-ffmpeg-v1-${{ steps.img.outputs.v }}
+
       - name: Install ffmpeg and yt-dlp
         run: |
+          if ! command -v ffmpeg >/dev/null && ls ~/debs/*.deb >/dev/null 2>&1; then
+            sudo dpkg -i ~/debs/*.deb > /dev/null || true
+          fi
           if ! command -v ffmpeg >/dev/null; then
+            sudo mkdir -p /tmp/aptarch/partial
             for i in 1 2 3; do
-              sudo apt-get -o Acquire::Retries=3 update -qq && sudo apt-get -o Acquire::Retries=3 install -y -qq ffmpeg && break
+              sudo apt-get -o Acquire::Retries=3 update -qq && \
+              sudo apt-get -o Acquire::Retries=3 -o Dir::Cache::archives=/tmp/aptarch install -y -qq ffmpeg && break
               echo "apt failed, retry $i"; sleep 15
             done
+            mkdir -p ~/debs && cp /tmp/aptarch/*.deb ~/debs/ 2>/dev/null || true
           fi
           pip install -q -U yt-dlp requests
 
