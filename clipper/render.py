@@ -85,9 +85,33 @@ def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: 
     return f"[0:v]crop={w}:{h}:{x}:0,{tail}"
 
 
-def skip_expr(skips) -> str:
-    """Выражение для select/aselect: true, если момент t НЕ попадает в вырезанные паузы."""
-    return "not(" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in skips) + ")"
+def kept_parts(duration: float, skips) -> list[tuple[float, float]]:
+    """Куски, которые остаются после вырезки пауз (секунды от начала клипа)."""
+    parts, t = [], 0.0
+    for a, b in sorted(skips or []):
+        if a - t >= 0.05:
+            parts.append((t, a))
+        t = max(t, b)
+    if duration - t >= 0.05:
+        parts.append((t, duration))
+    return parts
+
+
+def skip_filter(video_label: str, parts, has_audio: bool) -> tuple[str, str, str | None]:
+    """trim/atrim каждого куска и concat встык. Возвращает (фильтр, метка видео, метка звука)."""
+    n = len(parts)
+    f = [f"{video_label}split={n}" + "".join(f"[ks{i}]" for i in range(n))]
+    if has_audio:
+        f.append("[0:a:0]asplit=" + str(n) + "".join(f"[ka{i}]" for i in range(n)))
+    pairs = ""
+    for i, (a, b) in enumerate(parts):
+        f.append(f"[ks{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[kv{i}]")
+        pairs += f"[kv{i}]"
+        if has_audio:
+            f.append(f"[ka{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[kb{i}]")
+            pairs += f"[kb{i}]"
+    f.append(f"{pairs}concat=n={n}:v=1:a={1 if has_audio else 0}[vk]" + ("[ak]" if has_audio else ""))
+    return ";".join(f), "[vk]", "[ak]" if has_audio else None
 
 
 def kept_duration(duration: float, skips) -> float:
@@ -129,12 +153,11 @@ def render_vertical(src: Path | str, dst: Path, start: float, duration: float, l
     skips = [(float(a), float(b)) for a, b in (skips or []) if 0 <= float(a) < float(b) <= duration]
     audio_map = "0:a:0"
     if skips:
-        expr = skip_expr(skips)
-        vf += f";{out_label}select='{expr}',setpts=N/FRAME_RATE/TB[vk]"
-        out_label = "[vk]"
-        if info["has_audio"]:
-            vf += f";[0:a:0]aselect='{expr}',asetpts=N/SR/TB[ak]"
-            audio_map = "[ak]"
+        parts = kept_parts(duration, skips)
+        sf, out_label, audio_label = skip_filter(out_label, parts, info["has_audio"])
+        vf += ";" + sf
+        if audio_label:
+            audio_map = audio_label
         kbps = video_bitrate_kbps(kept_duration(duration, skips), max_mb, audio_kbps, cfg.get("max_video_kbps", 8000))
 
     for _ in range(3):
