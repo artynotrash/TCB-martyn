@@ -69,3 +69,22 @@ def test_process_top_sends_horizontal_from_vod(monkeypatch, tmp_path):
     tg2 = FakeTg()
     assert run.process_top(tg2, "Lacy", stream, True, [], {"max_clips": 5}, {}, tmp_path) == 0
     assert "ни одного клипа" in tg2.messages[0]
+
+
+def test_progress_reports_steps(monkeypatch):
+    posts = []
+    monkeypatch.setattr(run.requests, "post", lambda url, json, headers, timeout: posts.append((url, __import__("copy").deepcopy(json))))
+    p = run.Progress("https://w.dev/report", "tok", "abc123", ["Стрим", "Чат", "Нарезка"])
+    p.step(1, detail="скачиваю")
+    p.step(2, detail="клип 1 из 4", pct=0)
+    p.finish(4, 4, "отправлено 4 из 4")
+    url, body = posts[-1]
+    assert url == "https://w.dev/progress" and body["job_id"] == "abc123"
+    assert body["status"] == "done" and body["sent"] == 4
+    assert [s["state"] for s in body["steps"]] == ["done", "done", "done"]
+    assert posts[1][1]["steps"][1]["state"] == "done" and posts[1][1]["steps"][2]["state"] == "active"
+    p.step(2)
+    p.fail("boom")
+    assert posts[-1][1]["status"] == "error" and posts[-1][1]["steps"][2]["state"] == "error"
+    run.Progress(None, "tok", "abc").step(0)  # без адреса ничего не шлёт
+    assert len(posts) == 5

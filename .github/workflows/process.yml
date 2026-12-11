@@ -93,3 +93,12 @@ jobs:
             --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
             --data-urlencode "text=❌ Обработка ${IN_STREAMER} упала. Лог: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             > /dev/null
+          # и мини-приложению: задача упала (если её запустил бот и у неё есть номер)
+          job_id=$(python3 -c 'import json,os; print((json.loads(os.environ.get("IN_SETTINGS") or "{}") or {}).get("job_id", ""))' 2>/dev/null || true)
+          if [ -n "$job_id" ] && [ -n "$IN_REPORT_URL" ]; then
+            secret=$(printf 'report:%s' "$TELEGRAM_BOT_TOKEN" | sha256sum | cut -d' ' -f1)
+            body=$(JOB="$job_id" LOG="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              python3 -c 'import json,os; print(json.dumps({"job_id": os.environ["JOB"], "status": "error", "error": "обработка упала", "log_url": os.environ["LOG"]}))')
+            curl -s -X POST "${IN_REPORT_URL%/report}/progress" -H "X-Report-Secret: ${secret}" \
+              -H "content-type: application/json" -d "$body" > /dev/null || true
+          fi
