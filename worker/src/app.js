@@ -249,7 +249,7 @@ var TX = {
     fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие", fSplitS: "вебка+экран",
     splitHint: "Сверху вебка, снизу экран. Двигайте каждую часть пальцем, щипок — размер, линию между ними можно тянуть.",
     splitNoCam: "Вебку сам не нашёл — поставьте её вручную в верхней части.", splitFound: "Вебку нашёл автоматически.", splitAiFound: "Вебку нашёл ИИ.", splitAiNone: "ИИ не увидел вебку в кадре — поставьте её пальцем.", camFind: "Найти вебку (ИИ)", camWait: "ИИ ищет вебку…", splitReset: "Сбросить", splitCamH: "Высота вебки",
-    size: "Размер", shift: "Сдвиг", center: "По центру", dragHint: "двигайте пальцем, щипок — размер",
+    size: "Размер", shift: "Сдвиг", center: "По центру", bauto: "🎯 Центр внимания", bautoHint: "Человек всегда посередине: на каждой смене кадра картинка сразу сдвигается к нему (край видео на экран не выходит). Двигаете сами — выключается.", bautoZoom: "Чтобы двигать картинку, сделайте её крупнее 100 %.", dragHint: "двигайте пальцем, щипок — размер",
     frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
     text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
@@ -302,7 +302,7 @@ var TX = {
     fWideS: "as streamed", fCropS: "frame", fBlurS: "blur", fSplitS: "cam+screen",
     splitHint: "Webcam on top, screen below. Drag each part, pinch to resize, drag the line between them.",
     splitNoCam: "Couldn't find the webcam automatically — place it by hand in the top part.", splitFound: "Webcam found automatically.", splitAiFound: "Webcam found by AI.", splitAiNone: "AI saw no webcam in the frame — place it with your finger.", camFind: "Find webcam (AI)", camWait: "AI is looking for the webcam…", splitReset: "Reset", splitCamH: "Webcam height",
-    size: "Size", shift: "Shift", center: "Center", dragHint: "drag to move, pinch to resize",
+    size: "Size", shift: "Shift", center: "Center", bauto: "🎯 Focus on people", bautoHint: "The person stays in the middle: at every camera switch the picture moves to them at once (the video edge never shows). Moving it yourself turns this off.", bautoZoom: "Make the picture larger than 100% so it can move.", dragHint: "drag to move, pinch to resize",
     frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
     text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
     build: "Build clip", building: "Building…", buildAgain: "Build again",
@@ -774,6 +774,7 @@ function openEditor(id) {
   fixWeight(S.ed.style);
   if (S.ed.zoom == null) S.ed.zoom = b.zoom || 1.35;
   if (S.ed.bx == null) S.ed.bx = b.bx == null ? 0.5 : b.bx;
+  if (S.ed.bauto == null) S.ed.bauto = !saved;  // новый клип — «центр внимания» включён
   if (!saved && !b.format && S.ed.format === "split") S.ed.style.y = splitOf(c, S.ed).r;  // заголовок на стыке, как в нарезках
   S.edit = id; S.confirmClipDel = false; S.vt = null;
   render();
@@ -870,6 +871,26 @@ function trackAt(c, vt) {
   }
   return tr[tr.length - 1][1];
 }
+// «Центр внимания» для размытия: планы между сменами кадра (на склейке в треке две точки с одним временем),
+// на каждом плане — медиана центра людей; сдвиг такой, чтобы центр был посередине, но край не выходил
+function shotsOf(c) {
+  if (c._shots && c._shotsOf === c.track) return c._shots;
+  var tr = c.track || [], wf = winFrac(c), shots = [], cur = null;
+  for (var i = 0; i < tr.length; i++) {
+    if (!cur || (i && tr[i][0] - tr[i - 1][0] < 0.03)) { cur = { t: tr[i][0], ps: [] }; shots.push(cur); }
+    cur.ps.push(tr[i][1] * (1 - wf) + wf / 2);  // доля рамки 9:16 → центр людей в долях кадра
+  }
+  shots.forEach(function (sh) { sh.ps.sort(function (a, b) { return a - b; }); sh.p = sh.ps[Math.floor(sh.ps.length / 2)]; });
+  c._shots = shots; c._shotsOf = c.track;
+  return shots;
+}
+function bxAt(c, ed, vt) {
+  var z = ed.zoom || 1.35;
+  if (!ed.bauto || z <= 1 || !(c.track && c.track.length)) return ed.bx == null ? 0.5 : ed.bx;
+  var sh = shotsOf(c), cur = sh[0];
+  for (var i = 1; i < sh.length; i++) if (vt >= sh[i].t) cur = sh[i];
+  return Math.max(0, Math.min(1, (cur.p * z - 0.5) / (z - 1)));
+}
 function frameX(c, ed, vt) { return ed.auto ? trackAt(c, vt || 0) : ed.frame; }
 function stageSize(c, ed, maxW, maxH) {
   if (ed.format === "blur" || ed.format === "split") { var h = maxH; return { w: h * 9 / 16, h: h }; }
@@ -898,7 +919,7 @@ function mediaHtml(c, ed, withVideo) {
 }
 // blur: картинка шириной zoom × ширина кадра; bx — сдвиг (0 — левый край, 1 — правый), как в render.py
 function fgStyle(c, ed) {
-  var z = ed.zoom || 1.35, bx = ed.bx == null ? 0.5 : ed.bx;
+  var z = ed.zoom || 1.35, bx = bxAt(c, ed, curVt());
   var hp = z * (9 / 16) / srcRatio(c) * 100, left = z > 1 ? -(z - 1) * bx * 100 : (1 - z) * bx * 100;
   return "width:" + (z * 100).toFixed(2) + "%;height:" + hp.toFixed(2) + "%;left:" + left.toFixed(2) + "%;top:" + ((100 - hp) / 2).toFixed(2) + "%";
 }
@@ -965,7 +986,9 @@ function viewEditor() {
       '<input id="zoom" type="range" min="50" max="300" step="5" value="' + zp + '" style="flex:1;--p:' + ((zp - 50) / 250 * 100).toFixed(0) + '%"></div>' +
       '<div class="row" style="gap:10px"><span class="lbl" style="min-width:74px">' + t("shift") + "</span>" +
       '<input id="bx" type="range" min="0" max="100" step="1" value="' + bp + '" style="flex:1;--p:' + bp + '%">' +
-      '<button class="chip" style="height:36px;padding:0 12px" data-act="blur-reset">' + t("center") + "</button></div>";
+      '<button class="chip" style="height:36px;padding:0 12px" data-act="blur-reset">' + t("center") + "</button></div>" +
+      '<button class="chip sm' + (ed.bauto ? " on" : "") + '" style="align-self:flex-start" data-act="bauto">' + t("bauto") + "</button>" +
+      (ed.bauto ? '<span class="meta" style="white-space:normal;line-height:1.4">' + (ed.zoom > 1 ? t("bautoHint") : t("bautoZoom")) + "</span>" : "");
   }
   h += "</section>";
   // текст
@@ -1014,6 +1037,7 @@ function syncPlayer() {
   var pb = document.getElementById("playb");
   if (pb) pb.innerHTML = v.paused ? I.play : I.pause;
   if (ed.format === "split") drawSplit();
+  if (ed.format === "blur" && ed.bauto) refreshFg();
 }
 var playerLoop = 0;
 function loopPlayer() {
@@ -1423,6 +1447,7 @@ function applyIdea(c, a, force) {
   ed.skips = (a.skips || []).slice(); ed.skipOff = false;  // паузы, которые ИИ решил вырезать
   ed.format = a.format;
   if (a.format === "crop") ed.auto = true;
+  if (a.format === "blur") { ed.bauto = true; if (!(ed.zoom > 1)) ed.zoom = 1.35; }  // человек посередине на каждом плане
   ed.style.pos = a.pos; ed.style.y = POS_Y[a.pos];
   if (a.format === "split") { ed.split = null; ed.style.y = splitOf(c, ed).r; needCam(c); }  // заголовок на стыке вебки и экрана, как в нарезках
   if (a.titles.length && (force || !ed.text || (c.ai && c.ai.titles.indexOf(ed.text) >= 0))) ed.text = a.titles[0];
@@ -1466,7 +1491,7 @@ function startBuild() {
   S.pending.build = 1;
   saveEd();
   haptic();
-  api("build", { id: c.id, start: ed.start, end: ed.end, skips: edSkips(ed), format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame, zoom: ed.zoom, bx: ed.bx,
+  api("build", { id: c.id, start: ed.start, end: ed.end, skips: edSkips(ed), format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame, zoom: ed.zoom, bx: ed.bauto ? bxAt(c, ed, (ed.start - c.win[0]) - (c.pv_off || 0)) : ed.bx, bauto: ed.format === "blur" && !!ed.bauto,
     split: ed.format === "split" ? splitOf(c, ed) : null, text: ed.text, style: ed.style }).then(function (d) {
     S.jobs = [d.job].concat(S.jobs);
     toast(t("buildStarted"));
@@ -1666,6 +1691,7 @@ function splitGestureMove(vp) {
   drawSplit();
 }
 
+function c0() { return clipById(S.edit) || {}; }
 function refreshFg() {
   var c = clipById(S.edit);
   if (!c || !S.ed) return;
@@ -1680,7 +1706,7 @@ function gestureStart() {
   var ids = Object.keys(touches);
   if (!ids.length) { gesture = null; return; }
   var a = touches[ids[0]], b = touches[ids[1]];
-  gesture = { x: b ? (a.x + b.x) / 2 : a.x, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, zoom: S.ed.zoom, bx: S.ed.bx };
+  gesture = { x: b ? (a.x + b.x) / 2 : a.x, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, zoom: S.ed.zoom, bx: S.ed.bauto ? bxAt(c0(), S.ed, curVt()) : S.ed.bx };
 }
 root.addEventListener("pointerdown", function (e) {
   var vp = e.target.closest && e.target.closest("#vp.drag");
@@ -1703,6 +1729,7 @@ root.addEventListener("pointermove", function (e) {
   S.ed.zoom = Math.round(z * 100) / 100;
   var free = Math.abs(S.ed.zoom - 1) * W;  // на сколько пикселей картинка может ездить
   var dx = x - gesture.x;
+  if (Math.abs(dx) > 4 && S.ed.bauto) S.ed.bauto = false;  // двигаете сами — «центр внимания» выключается
   S.ed.bx = free < 1 ? 0.5 : Math.max(0, Math.min(1, gesture.bx + (S.ed.zoom > 1 ? -dx : dx) / free));
   refreshFg();
 });
@@ -1735,7 +1762,7 @@ root.addEventListener("input", function (e) {
       e.target.style.setProperty("--p", ((S.ed.zoom * 100 - 50) / 250 * 100).toFixed(0) + "%");
       document.getElementById("zoomv").textContent = Math.round(S.ed.zoom * 100) + "%";
     } else {
-      S.ed.bx = Number(e.target.value) / 100;
+      S.ed.bx = Number(e.target.value) / 100; S.ed.bauto = false;
       e.target.style.setProperty("--p", e.target.value + "%");
     }
     refreshFg(); saveEd();
@@ -1959,7 +1986,8 @@ function onClick(e) {
       saveEd(); render(); return;
     }
     if (act === "cam-find") { findCam(c, true); return; }
-    if (act === "blur-reset") { ed.zoom = 1.35; ed.bx = 0.5; haptic(); saveEd(); render(); return; }
+    if (act === "blur-reset") { ed.zoom = 1.35; ed.bx = 0.5; ed.bauto = false; haptic(); saveEd(); render(); return; }
+    if (act === "bauto") { ed.bauto = !ed.bauto; if (ed.bauto && ed.zoom <= 1) ed.zoom = 1.35; haptic(); saveEd(); render(); return; }
     if (act === "auto-frame") { ed.auto = !ed.auto; haptic(); saveEd(); render(); return; }
     if (act === "quote") { ed.text = c.quote.slice(0, 70); haptic(); saveEd(); render(); return; }
     if (act === "learn") { S.sheet = "learn"; S.sheetKind = "learn"; S.sheetAnim = true; haptic(); render(); loadLearn(); return; }

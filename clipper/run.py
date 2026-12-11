@@ -26,7 +26,7 @@ import requests
 from .config import load_config, streamer_settings
 from .detect import (Candidate, Event, Moment, chat_events, loudness_events, loudness_series,
                      merge_candidates, select_viewer_clips)
-from .framing import plan_crop, sample_people
+from .framing import blur_shift, plan_crop, sample_people, shot_centers
 from .i18n import Tr
 from .media import clip_media, upload_media
 from .plate import clean_style, clean_text, render_plate
@@ -536,7 +536,7 @@ def build_params(raw: dict | None) -> dict:
             continue
         if z - a >= 0.3 and (not skips or a - start >= skips[-1][1]):
             skips.append((round(a - start, 3), round(z - start, 3)))  # секунды от начала клипа
-    return {"id": str(b.get("id") or ""), "video_id": str(b["video_id"]), "start": start, "end": end, "skips": skips,
+    return {"id": str(b.get("id") or ""), "video_id": str(b["video_id"]), "start": start, "end": end, "skips": skips, "bauto": bool(b.get("bauto")),
             "format": fmt, "frame": frame, "zoom": num("zoom", 0.5, 3.0, 1.35), "bx": num("bx", 0.0, 1.0, 0.5), "split": clean_split(b.get("split")), "cam": _cam(b.get("cam")), "text": clean_text(b.get("text", "")),
             "style": clean_style(b.get("style")), "display": str(b.get("display") or ""),
             "reply_to": b.get("msg")}
@@ -573,6 +573,16 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
         else:
             frame_x = b["frame"]
             progress.step(1, detail=tr("build_frame_static"))
+    elif layout == "blur" and b["bauto"] and b["zoom"] > 1.0:
+        # «Центр внимания»: на каждом плане (между сменами кадра) человек посередине, край картинки не виден
+        progress.step(1, detail=tr("build_frame_people"))
+        try:
+            cuts = []
+            samples = sample_people(vod_url, b["start"], dur, info["width"], info["height"], cuts_out=cuts)
+            shots = shot_centers(samples, cuts, 1.0 / b["zoom"], config.get("framing", {}))
+            b["bx"] = [(t, blur_shift(c, b["zoom"], b["bx"])) for t, c in shots]
+        except Exception:  # noqa: BLE001 — без детектора — как поставили в редакторе
+            traceback.print_exc()
     elif layout == "split" and not b["split"] and not b["cam"]:
         progress.step(1, detail=tr("build_frame_cam"))
         b["cam"] = detect_webcam(vod_url, dur, info["width"], info["height"], start=b["start"])

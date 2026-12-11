@@ -192,6 +192,41 @@ def plan_crop(samples: list[list[tuple[float, float, float]]], src_w: int, src_h
     return plan
 
 
+def shot_centers(samples: list[list[tuple[float, float, float]]], cuts: list[float] | None,
+                 visible: float = 1.0, cfg: dict | None = None, step: float = 0.5) -> list[tuple[float, float | None]]:
+    """Центр внимания каждого плана (между склейками): [(начало плана, центр 0–1 или None — людей нет)].
+    Без слежения: на весь план одно место (медиана). visible — какая доля ширины кадра видна;
+    если люди не помещаются, берём главного (самого крупного)."""
+    min_h = float((cfg or {}).get("min_person_height", 0.3))
+    bounds = [0.0] + sorted(c for c in (cuts or []) if c > 0) + [float("inf")]
+    out: list[tuple[float, float | None]] = []
+    for a, b in zip(bounds, bounds[1:]):
+        centers = []
+        for i, people in enumerate(samples):
+            if not (a + (0.05 if a else 0) <= i * step < b):
+                continue
+            big = [p for p in people if p[2] >= min_h]
+            if not big:
+                continue
+            x0, x1 = min(p[0] for p in big), max(p[1] for p in big)
+            if x1 - x0 <= visible * 0.95:
+                centers.append((x0 + x1) / 2)
+            else:
+                m = max(big, key=lambda p: (p[1] - p[0]) * p[2])
+                centers.append((m[0] + m[1]) / 2)
+        if a == 0.0 or centers or out:
+            out.append((a, float(np.median(centers)) if centers else None))
+    return out
+
+
+def blur_shift(center: float | None, zoom: float, default: float = 0.5) -> float:
+    """Сдвиг картинки в режиме «размытие» (0 — левый край, 1 — правый), чтобы center был посередине.
+    Край картинки на экран не выходит (сдвиг ограничен 0–1); если картинка не шире экрана — не двигаем."""
+    if center is None or zoom <= 1.0:
+        return default
+    return round(max(0.0, min(1.0, (center * zoom - 0.5) / (zoom - 1))), 4)
+
+
 def sendcmd_script(plan: CropPlan, duration: float, fps: float = 30.0, target: str = "crop@track") -> str:
     """Команды ffmpeg sendcmd: x рамки для каждого кадра (линейная интерполяция ключевых точек)."""
     lines = []

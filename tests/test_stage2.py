@@ -189,3 +189,23 @@ def test_sample_people_without_any_cut(tmp_path, monkeypatch, capsys):
     samples = fr.sample_people(str(src), 0, 3, 640, 360, cuts_out=cuts)
     assert cuts == [] and len(samples) in (6, 7)
     assert "scene detection failed" not in capsys.readouterr().out
+
+
+def test_blur_centers_each_shot_without_showing_the_edge():
+    from clipper.framing import blur_shift, shot_centers
+    # план 1 (0–3 с): человек справа; склейка на 3 с — план 2: человек слева; план 3 — людей нет
+    samples = [[(0.7, 0.85, 0.8)]] * 6 + [[(0.1, 0.25, 0.7)]] * 6 + [[]] * 4
+    shots = shot_centers(samples, [3.0, 6.0], visible=1 / 1.35)
+    assert [t for t, _ in shots] == [0.0, 3.0, 6.0]
+    assert abs(shots[0][1] - 0.775) < 1e-6 and abs(shots[1][1] - 0.175) < 1e-6 and shots[2][1] is None
+    assert blur_shift(0.5, 1.35) == 0.5                   # уже в центре
+    assert blur_shift(0.775, 1.35) == 1.0                 # дальше нельзя — край вышел бы на экран
+    assert 0 < blur_shift(0.6, 1.35) < 1
+    assert blur_shift(0.9, 1.0, 0.3) == 0.3               # картинка не шире экрана — не двигаем
+    assert blur_shift(None, 1.35, 0.4) == 0.4
+
+
+def test_blur_filter_switches_shift_at_the_cut():
+    from clipper.render import video_filter
+    vf = video_filter(1920, 1080, "blur", blur_zoom=1.35, blur_x=[(0.0, 1.0), (3.0, 0.0), (6.0, 0.5)])
+    assert "if(lt(t,3.000),1.0,if(lt(t,6.000),0.0,0.5))" in vf
