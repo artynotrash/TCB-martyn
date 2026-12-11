@@ -16,16 +16,62 @@ const LANG_NAMES = { en: "English", ru: "Russian", es: "Spanish", de: "German", 
 export const AI_SCHEMA = {
   type: "OBJECT",
   properties: {
+    start: { type: "NUMBER", description: "start of the short, seconds from the beginning of this video" },
+    end: { type: "NUMBER", description: "end of the short, seconds from the beginning of this video" },
     titles: { type: "ARRAY", items: { type: "STRING" }, description: "3 on-screen hook titles" },
     format: { type: "STRING", enum: ["split", "crop", "blur", "wide"] },
     pos: { type: "STRING", enum: ["top", "middle", "bottom"] },
     what: { type: "STRING", description: "what happens, one sentence" },
     why: { type: "STRING", description: "why this cut works, one short sentence" },
   },
-  required: ["titles", "format", "pos", "what", "why"],
+  required: ["start", "end", "titles", "format", "pos", "what", "why"],
 };
 
-export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = "" }) {
+// слова речи → фразы: конец фразы — знак .?! или пауза
+export function sentences(words) {
+  const out = [];
+  let cur = null;
+  (words || []).forEach((w, i) => {
+    const [a, b, text] = w;
+    if (!cur) cur = { start: a, end: b, text: "" };
+    cur.end = b;
+    cur.text += (cur.text ? " " : "") + text;
+    const next = words[i + 1];
+    if (!next || /[.?!…]["')»]*$/.test(text) || next[0] - b >= 0.7) { out.push(cur); cur = null; }
+  });
+  return out;
+}
+
+// Подровнять границы ИИ по речи: не начинать и не заканчивать посреди фразы.
+// Видео ИИ смотрит примерно кадр в секунду, поэтому его секунды неточные — фразы точные.
+export function snapCut(words, start, end, duration) {
+  const ss = sentences(words);
+  if (!ss.length) return { start, end };
+  const inside = (t) => ss.find((x) => t > x.start + 0.15 && t < x.end - 0.15);
+  const s0 = inside(start);
+  if (s0) start = Math.max(0, s0.start - 0.25);  // фраза уже началась — берём её с начала
+  const s1 = inside(end);
+  if (s1) {
+    // договорить фразу; если она уходит за край фрагмента — закончить на предыдущей
+    if (s1.end + 0.4 <= duration) end = s1.end + 0.4;
+    else {
+      const prev = ss.filter((x) => x.end + 0.4 <= end && x.end - start >= 3).pop();
+      if (prev) end = prev.end + 0.4;
+    }
+  }
+  end = Math.min(duration, end);
+  if (end - start < 3) end = Math.min(duration, start + 3);
+  return { start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100 };
+}
+
+function transcriptText(words) {
+  const lines = sentences(words).map((x) => `[${x.start.toFixed(1)}–${x.end.toFixed(1)}] ${x.text}`);
+  let out = "";
+  for (const l of lines) { if (out.length + l.length > 5000) break; out += l + "\n"; }
+  return out;
+}
+
+export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = "", words = null }) {
   const tl = LANG_NAMES[titleLang] || "English";
   const ul = LANG_NAMES[uiLang] || "Russian";
   const ctx = [
@@ -39,20 +85,27 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = 
   return [
     "You are an expert short-form video editor (TikTok, YouTube Shorts, Reels) who cuts Twitch streams.",
     hasVideo
-      ? `Watch and listen to this stream fragment (${Math.round(duration)} s).`
-      : `You only have text about a ${Math.round(duration)} s stream fragment (no video).`,
-    "The short is exactly this whole fragment — the owner wants the same material, so do not cut it.",
+      ? `Watch and listen to this stream fragment (${Math.round(duration)} s). Times are seconds from the start of THIS video.`
+      : `You only have text about a ${Math.round(duration)} s stream fragment (no video). Times are seconds from its start.`,
+    "This is the raw fragment the owner got; the short is cut from inside it and never goes beyond its edges.",
     ctx,
+    words && words.length ? `\nSpeech in this video with exact times (seconds):\n${transcriptText(words)}` : "",
     "",
     "Tasks:",
-    `1. Write 3 different on-screen hook titles in ${tl}: max 55 characters, no hashtags, no quotes around them, at most one emoji,`,
+    "1. start and end of the short:",
+    "   - start: the viewer must be hooked at once — begin at the first second of the action, the reaction or the line that sets it up.",
+    "     No dead air at the start: no silence, empty view, walking, loading, 'umm' — the first 1–2 seconds must already be interesting.",
+    "   - end: right after the payoff / reaction is over and the sentence is finished. Never end in the middle of a sentence or a word —",
+    "     use the speech times above. If the speech goes on past the end of the video, end after the last complete sentence.",
+    "   - the length follows the content: keep everything the story needs, cut only dead air at the edges.",
+    `2. Write 3 different on-screen hook titles in ${tl}: max 55 characters, no hashtags, no quotes around them, at most one emoji,`,
     "   make people curious without spoiling the ending, sound like a real clip channel (not clickbait spam). Best one first.",
-    "2. format: 'split' if the streamer's webcam is a small overlay on top of a game / desktop / browser (webcam goes on top,",
+    "3. format: 'split' if the streamer's webcam is a small overlay on top of a game / desktop / browser (webcam goes on top,",
     "   the screen below — the standard clip-channel layout); 'crop' if it is IRL or a face cam filling the frame and a 9:16",
     "   window fits the people; 'blur' if important things span the whole width and there is no webcam overlay;",
     "   'wide' only if it must stay 16:9.",
-    "3. pos: where the title plate goes so it does not cover faces or important action: usually 'top'.",
-    `4. what: one sentence in ${ul} about what happens. why: one short sentence in ${ul} on why it works as a short.`,
+    "4. pos: where the title plate goes so it does not cover faces or important action: usually 'top'.",
+    `5. what: one sentence in ${ul} about what happens. why: one short sentence in ${ul} on why this cut works.`,
     taste ? "\n" + taste : "",
   ].join("\n");
 }
@@ -60,10 +113,15 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = 
 // Ответ модели → безопасные значения в пределах фрагмента
 export function cleanIdea(raw, duration) {
   const r = raw || {};
+  const n = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const start = Math.max(0, Math.min(duration - 3, n(r.start, 0)));
+  const end = Math.max(start + 3, Math.min(duration, n(r.end, duration)));
   const titles = (Array.isArray(r.titles) ? r.titles : [])
     .map((s) => String(s || "").replace(/#\S+/g, "").replace(/\s+/g, " ").trim().replace(/^["'«“]+|["'»”]+$/g, "").trim().slice(0, 70))
     .filter(Boolean).slice(0, 3);
   return {
+    start: Math.round(start * 10) / 10,
+    end: Math.round(end * 10) / 10,
     titles,
     format: ["split", "crop", "blur", "wide"].includes(r.format) ? r.format : "crop",
     pos: ["top", "middle", "bottom"].includes(r.pos) ? r.pos : "top",
@@ -139,17 +197,18 @@ async function generate(env, parts, config = IDEA_CONFIG) {
 }
 
 // Идея для клипа. video — ArrayBuffer превью (или null: тогда только по тексту).
-export async function aiIdea(env, clip, { video, duration, titleLang, uiLang, taste }) {
+export async function aiIdea(env, clip, { video, duration, titleLang, uiLang, taste, words }) {
   const parts = [];
   let file = null;
   if (video) {
     file = await uploadVideo(env, video);
     parts.push({ file_data: { mime_type: "video/mp4", file_uri: file.uri } });
   }
-  parts.push({ text: aiPrompt(clip, { duration, titleLang, uiLang, hasVideo: !!file, taste }) });
+  parts.push({ text: aiPrompt(clip, { duration, titleLang, uiLang, hasVideo: !!file, taste, words }) });
   try {
     const { json, model } = await generate(env, parts);
-    return { ...cleanIdea(json, duration), model, video: !!file };
+    const idea = cleanIdea(json, duration);
+    return { ...idea, ...snapCut(words, idea.start, idea.end, duration), model, video: !!file };
   } finally {
     if (file) {
       // файл и так удалится через 2 дня; убираем сразу

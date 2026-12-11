@@ -60,6 +60,16 @@ def caption_for(idx: int, total: int, display: str, m: Moment, tr: Tr | None = N
     return "\n".join(lines)
 
 
+def words_file(words, start: float, duration: float, dst: Path) -> Path | None:
+    """Слова сырого фрагмента с секундами от его начала → JSON для ИИ-монтажёра."""
+    rows = [[round(w.start - start, 2), round(w.end - start, 2), w.text[:40]]
+            for w in words if w.start >= start - 0.05 and w.end <= start + duration + 0.05 and w.text]
+    if not rows:
+        return None
+    dst.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    return dst
+
+
 def render_from_vod(m: Moment, out: Path, vod_urls: dict, layout: str, render_cfg: dict) -> bool:
     """Режет момент прямо из записи стрима: там нет субтитров, которые Twitch
     впечатывает в клипы. False — записи нет (удалена, только для подписчиков и т. п.)."""
@@ -346,7 +356,9 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
             # 1. Речь вокруг момента → границы на паузах
             words = []
             try:
-                words = transcriber.words(raw_url, c.start - 15, (c.end - c.start) + 30)
+                # речь на весь сырой фрагмент (с запасом на сдвиг границ): по ней режем на паузах,
+                # а ИИ в редакторе видит точные секунды фраз
+                words = transcriber.words(raw_url, c.start - 45, (c.end - c.start) + 90)
             except Exception:  # noqa: BLE001 — без речи режем по предварительным границам
                 traceback.print_exc()
             start, end = snap_bounds(c.start, c.end, words, min_len, max_len, speech_cfg)
@@ -370,6 +382,9 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
             if sink:
                 extra, media = clip_media(raw, raw_dur, (start - raw_start, end - raw_start), rd["width"],
                                           rd["height"], config.get("framing", {}), workdir, f"{idx:02d}")
+                wfile = words_file(words, raw_start, raw_dur, workdir / f"{idx:02d}_words.json")
+                if wfile:
+                    media = {**media, "w": wfile}
                 with lock:  # Worker хранит список клипов целиком — отправляем по одному
                     sink({
                         "id": clip_id(settings.get("job_id"), idx), "kind": kind, "display": display,
