@@ -29,6 +29,7 @@ from .i18n import Tr
 from .media import clip_media, upload_media
 from .plate import clean_style, clean_text, render_plate
 from .render import output_size, probe, render_vertical
+from .webcam import clean_split, default_split, detect_webcam
 from .speech import Transcriber, snap_bounds, transcript_text
 from .telegram import Telegram, esc
 from .twitch import (Twitch, download_chat, download_clip, parse_chat, vod_audio_url, vod_stream_url,
@@ -455,7 +456,15 @@ def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, 
 # ---------------------------------------------------------------------------
 # «Собрать» в редакторе: готовый клип из записи по параметрам из приложения
 
-FORMATS = {"wide": "original", "crop": "crop", "blur": "blur"}
+FORMATS = {"wide": "original", "crop": "crop", "blur": "blur", "split": "split"}
+
+
+def _cam(v) -> list[float] | None:
+    try:
+        box = [min(1.0, max(0.0, float(t))) for t in list(v)[:4]]
+    except (TypeError, ValueError):
+        return None
+    return box if len(box) == 4 and box[2] > 0 and box[3] > 0 else None
 
 
 def build_params(raw: dict | None) -> dict:
@@ -479,7 +488,7 @@ def build_params(raw: dict | None) -> dict:
         return max(lo, min(hi, v)) if v == v else default
 
     return {"id": str(b.get("id") or ""), "video_id": str(b["video_id"]), "start": start, "end": end,
-            "format": fmt, "frame": frame, "zoom": num("zoom", 0.5, 3.0, 1.35), "bx": num("bx", 0.0, 1.0, 0.5), "text": clean_text(b.get("text", "")),
+            "format": fmt, "frame": frame, "zoom": num("zoom", 0.5, 3.0, 1.35), "bx": num("bx", 0.0, 1.0, 0.5), "split": clean_split(b.get("split")), "cam": _cam(b.get("cam")), "text": clean_text(b.get("text", "")),
             "style": clean_style(b.get("style")), "display": str(b.get("display") or ""),
             "reply_to": b.get("msg")}
 
@@ -514,6 +523,9 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
         else:
             frame_x = b["frame"]
             progress.step(1, detail=tr("build_frame_static"))
+    elif layout == "split" and not b["split"] and not b["cam"]:
+        progress.step(1, detail=tr("build_frame_cam"))
+        b["cam"] = detect_webcam(vod_url, dur, info["width"], info["height"], start=b["start"])
     else:
         progress.step(1, detail=tr("build_frame_none"))
 
@@ -523,7 +535,9 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
     plate = render_plate(b["text"], b["style"], ow, oh, workdir / "plate.png")
     out = workdir / "built.mp4"
     render_vertical(vod_url, out, b["start"], dur, layout, render_cfg, crop_plan=plan, info=info,
-                    frame_x=frame_x, overlay=plate, blur=(b["zoom"], b["bx"]))
+                    frame_x=frame_x, overlay=plate, blur=(b["zoom"], b["bx"]),
+                    split=b["split"] or default_split(b["cam"], info["width"], info["height"],
+                                                     render_cfg.get("width", 1080), render_cfg.get("height", 1920)))
 
     progress.step(3)
     lines = [tr("build_done", display=esc(b["display"]), fmt=tr("fmt_" + b["format"]), dur=f"{dur:.0f}")]

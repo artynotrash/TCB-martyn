@@ -48,7 +48,7 @@ def output_size(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: i
 
 def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920,
                  blur_zoom: float = 1.35, crop_plan=None, sendcmd_file: str | None = None,
-                 frame_x: float | None = None, blur_x: float = 0.5) -> str:
+                 frame_x: float | None = None, blur_x: float = 0.5, split: dict | None = None) -> str:
     """frame_x — где стоит рамка 9:16: 0 = у левого края, 0.5 = по центру, 1 = у правого.
     blur: blur_zoom — ширина картинки в долях ширины кадра (1 = ровно по ширине, больше — крупнее и
     бока обрезаются, меньше — размытие и по бокам); blur_x — сдвиг по горизонтали (0 — левый край)."""
@@ -56,6 +56,10 @@ def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: 
         # Горизонтальный кадр как в стриме, без обрезки (команда /topN): не больше 1920×1080.
         return ("[0:v]scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
                 "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[v]")
+    if layout == "split":
+        # вебка сверху, экран снизу (split — {"r", "cam", "game"}, см. webcam.py)
+        from .webcam import default_split, split_filter
+        return split_filter(src_w, src_h, split or default_split(None, src_w, src_h, out_w, out_h), out_w, out_h)
     if layout == "blur":
         zoom = max(0.5, min(3.0, float(blur_zoom)))
         bx = round(max(0.0, min(1.0, float(blur_x))), 4)
@@ -90,7 +94,8 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
 
 def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict,
                     crop_plan=None, info: dict | None = None, frame_x: float | None = None,
-                    overlay: Path | None = None, blur: tuple[float, float] | None = None) -> Path:
+                    overlay: Path | None = None, blur: tuple[float, float] | None = None,
+                    split: dict | None = None) -> Path:
     """Рендер отрезка [start, start+duration] исходника. crop_plan (framing.CropPlan) —
     куда ставить рамку 9:16 в режиме crop; без него — frame_x или по центру.
     overlay — PNG размером с готовый кадр (плашка с текстом), кладётся поверх."""
@@ -106,7 +111,7 @@ def render_vertical(src: Path | str, dst: Path, start: float, duration: float, l
         Path(sendcmd_file).write_text(sendcmd_script(crop_plan, duration))
     zoom, bx = blur if blur else (cfg.get("blur_zoom", 1.35), 0.5)
     vf = video_filter(info["width"], info["height"], layout, out_w, out_h, zoom,
-                      crop_plan if layout == "crop" else None, sendcmd_file, frame_x, bx)
+                      crop_plan if layout == "crop" else None, sendcmd_file, frame_x, bx, split)
     out_label = "[v]"
     if overlay:
         vf += ";[v][1:v]overlay=0:0:format=auto,format=yuv420p[vo]"

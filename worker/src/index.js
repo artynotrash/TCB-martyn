@@ -711,7 +711,7 @@ async function handleProgress(request, env) {
 const MAX_STORED_CLIPS = 100;
 const CLIP_DAYS = 30;
 const CLIP_ID_RE = /^[a-z0-9]{6,24}$/;
-const FORMATS = ["wide", "crop", "blur"];
+const FORMATS = ["wide", "crop", "blur", "split"];
 const PLATE_BG = ["white", "black", "purple", "yellow", "red", "none"];
 const PLATE_COLORS = ["white", "black", "yellow", "purple", "red"];
 
@@ -743,6 +743,7 @@ export function cleanClip(b) {
     pv: !!b.pv,
     pp: !!b.pp,
     pv_off: Math.max(0, num(b.pv_off)),
+    cam: Array.isArray(b.cam) && b.cam.length === 4 ? b.cam.map((v) => Math.round(Math.max(0, Math.min(1, num(v))) * 10000) / 10000) : null,
     track: Array.isArray(b.track) ? b.track.slice(0, 300).map(pair).map(([t, x]) => [t, Math.max(0, Math.min(1, x))]) : [],
     created: Date.now(),
   };
@@ -750,6 +751,16 @@ export function cleanClip(b) {
 
 // форма плашки (как в plate.py): поля по бокам и сверху-снизу, закругление, межстрочный интервал
 const PLATE_SHAPE = { px: [0.2, 3, 0.6], py: [0.05, 1.5, 0.34], rad: [0, 1, 0.38], lh: [0.8, 2.2, 1.22] };
+
+// «Вебка + экран»: r — доля высоты под вебку, cam / game — [x, y, ширина] области в долях кадра
+export function cleanSplit(sp) {
+  if (!sp || typeof sp !== "object") return null;
+  const box = (v) => (Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((t) => Number.isFinite(Number(t)))
+    ? v.slice(0, 3).map((t, i) => Math.round(Math.max(i === 2 ? 0.02 : 0, Math.min(1, Number(t))) * 10000) / 10000) : null);
+  const cam = box(sp.cam), game = box(sp.game);
+  if (!cam || !game) return null;
+  return { r: Math.round(Math.max(0.2, Math.min(0.7, num(sp.r ?? 0.4))) * 1000) / 1000, cam, game };
+}
 
 export function cleanStyle(st) {
   const s = st || {};
@@ -1143,6 +1154,7 @@ async function handleApi(request, env, url) {
       id: c.id, video_id: c.video_id, start, end,
       format: FORMATS.includes(body.format) ? body.format : "crop", frame,
       zoom: Math.round(Math.max(0.5, Math.min(3, num(body.zoom ?? 1.35))) * 100) / 100,
+      split: cleanSplit(body.split), cam: c.cam || null,
       bx: Math.round(Math.max(0, Math.min(1, num(body.bx ?? 0.5))) * 1000) / 1000,
       text: String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 70), style: cleanStyle(body.style),
       display: c.display, msg: c.msg,
