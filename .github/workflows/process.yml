@@ -46,12 +46,12 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install ffmpeg
+      - name: Install ffmpeg and libraries for the person detector
         run: |
-          if ! command -v ffmpeg >/dev/null; then
+          if ! command -v ffmpeg >/dev/null || [ ! -e /usr/lib/x86_64-linux-gnu/libEGL.so.1 ]; then
             for i in 1 2 3; do
               sudo apt-get -o Acquire::Retries=3 update -qq && \
-              sudo apt-get -o Acquire::Retries=3 install -y -qq --fix-missing ffmpeg && break
+              sudo apt-get -o Acquire::Retries=3 install -y -qq --fix-missing ffmpeg libegl1 libgles2 && break
               echo "apt failed, retry $i"; sleep 15
             done
           fi

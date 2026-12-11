@@ -40,8 +40,9 @@ chat:
                     LMAO, LOL, monkaS, monkaW, Sadge, ICANT, Aware, WAYTOODANK, "D:", "+1", "-1"]
 
 loudness:
-  threshold_db: 9        # скачок = на 9 дБ громче фона
-  min_level_db: -40      # тише этого не считается (тишина + щелчок)
+  threshold_db: 12       # скачок = на 12 дБ громче фона…
+  level_percentile: 95   # …и громче, чем 95% всего стрима (не просто речь после тишины)
+  min_level_db: -40      # тише этого не считается никогда
   baseline_sec: 120      # фон = медиана громкости за 2 минуты вокруг
 
 speech:

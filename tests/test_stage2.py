@@ -30,8 +30,8 @@ def test_chat_quiet_stream_has_no_spikes():
 
 def test_loudness_spike():
     db = np.full(2 * 1800, -30.0) + np.random.default_rng(1).normal(0, 1, 3600)
-    db[2000:2006] = -12                                                    # 3 с крика на 1000-й секунде
-    ev = loudness_events(db, {"threshold_db": 9, "min_level_db": -40, "baseline_sec": 120}, 1.0)
+    db[2000:2006] = -10                                                    # 3 с крика на 1000-й секунде
+    ev = loudness_events(db, {"threshold_db": 12, "level_percentile": 95, "min_level_db": -40, "baseline_sec": 120}, 1.0)
     assert len(ev) == 1 and 999 <= ev[0].t <= 1003 and ev[0].info["db"] > 12
 
 

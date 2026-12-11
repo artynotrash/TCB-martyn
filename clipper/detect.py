@@ -196,12 +196,14 @@ def loudness_series(audio_url: str, step: float = 0.5, rate: int = 8000) -> np.n
 
 
 def loudness_events(db: np.ndarray, cfg: dict, weight: float, step: float = 0.5) -> list[Event]:
-    """Резкие скачки громкости: короткая громкость (1 с) выше фона (медиана за 2 мин)
-    на threshold_db и больше."""
+    """Резкие скачки громкости: громкость за 1 с выше фона (медиана за 2 мин) на threshold_db
+    и при этом среди самых громких мест стрима (выше level_percentile всех замеров).
+    Второе условие отсекает обычную речь после тишины (включил микрофон, вернулся с паузы)."""
     if len(db) < 10:
         return []
-    thr = float(cfg.get("threshold_db", 9))
-    floor = float(cfg.get("min_level_db", -40))
+    thr = float(cfg.get("threshold_db", 12))
+    floor = max(float(cfg.get("min_level_db", -40)),
+                float(np.percentile(db, float(cfg.get("level_percentile", 95)))))
     short = (db + np.append(db[1:], db[-1])) / 2          # громкость за 1 с (без нулей на краях)
     base_n = int(cfg.get("baseline_sec", 120) / step)
     # медиана скользящего окна — по прореженному ряду, чтобы было быстро на 8-часовом стриме
@@ -223,7 +225,7 @@ def loudness_events(db: np.ndarray, cfg: dict, weight: float, step: float = 0.5)
     for g in groups:
         k = int(g[np.argmax(excess[g])])
         e = float(excess[k])
-        events.append(Event(k * step, weight * min(2.0, e / thr), "loudness", {"db": e}))
+        events.append(Event(k * step, weight * min(3.0, e / thr), "loudness", {"db": e}))
     return events
 
 
