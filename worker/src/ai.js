@@ -5,7 +5,12 @@
 
 const API = "https://generativelanguage.googleapis.com";
 // «последний flash» — Google сам переводит на свежую модель; если псевдонима нет — обычная 2.5 flash
-const MODELS = ["gemini-flash-latest", "gemini-2.5-flash"];
+// если первая перегружена (Google: «high demand») — пробуем следующую
+const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+// перегрузка у Google обычно на секунды–минуты: повторяем с паузой
+const BUSY_RETRIES = [3000, 8000];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const _timing = { sleep };
 const LANG_NAMES = { en: "English", ru: "Russian", es: "Spanish", de: "German", fr: "French", pt: "Portuguese" };
 
 export const AI_SCHEMA = {
@@ -120,21 +125,31 @@ async function generate(env, parts, config = IDEA_CONFIG) {
   const body = JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: config });
   let last = "";
   const models = env.GEMINI_MODEL ? [env.GEMINI_MODEL, ...MODELS] : MODELS;
+  let busy = null;
   for (const m of models) {
-    const r = await fetch(`${API}/v1beta/models/${m}:generateContent`, {
-      method: "POST", headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" }, body,
-    });
-    if (r.status === 404) { last = `${m}: 404`; continue; }
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const msg = (d.error && d.error.message) || `HTTP ${r.status}`;
-      const e = new Error(msg);
-      e.status = r.status;
-      throw e;
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(`${API}/v1beta/models/${m}:generateContent`, {
+        method: "POST", headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" }, body,
+      });
+      if (r.status === 404) { last = `${m}: 404`; break; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const msg = (d.error && d.error.message) || `HTTP ${r.status}`;
+        const e = new Error(msg);
+        e.status = r.status;
+        // модель перегружена / сбой у Google — подождать и повторить, потом взять другую модель
+        if (r.status >= 500 || (r.status === 429 && /demand|overload|unavailable/i.test(msg))) {
+          busy = e;
+          if (attempt < BUSY_RETRIES.length) { await _timing.sleep(BUSY_RETRIES[attempt]); continue; }
+          break;
+        }
+        throw e;
+      }
+      const text = (((d.candidates || [])[0] || {}).content || { parts: [] }).parts.map((p) => p.text || "").join("");
+      return { json: JSON.parse(text), model: m };
     }
-    const text = (((d.candidates || [])[0] || {}).content || { parts: [] }).parts.map((p) => p.text || "").join("");
-    return { json: JSON.parse(text), model: m };
   }
+  if (busy) { busy.busy = true; throw busy; }
   throw new Error(`no model: ${last}`);
 }
 

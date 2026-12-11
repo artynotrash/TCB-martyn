@@ -528,3 +528,51 @@ test("AI keeps the whole story: cut off at the edges → clip goes beyond the fr
     globalThis.fetch = prev;
   }
 });
+
+test("Gemini overloaded: waits and retries, then takes another model; failed reference can be retried", async () => {
+  const ai = await import("../src/ai.js");
+  const realSleep = ai._timing.sleep;
+  ai._timing.sleep = async () => {};
+  const { env, api, calls } = setup();
+  env.GEMINI_API_KEY = "gk";
+  const prev = globalThis.fetch, hits = [];
+  let mode = "busy-then-ok";
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes(":generateContent")) return prev(url, init);
+    hits.push(u.match(/models\/([^:]+)/)[1]);
+    const busy = Response.json({ error: { message: "This model is currently experiencing high demand." } }, { status: 503 });
+    if (mode === "all-busy" || u.includes("gemini-flash-latest")) return busy;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: false }) }] } }] });
+  };
+  try {
+    assert.equal(await ai.aiCam(env, new Uint8Array([1])), null);
+    assert.deepEqual(hits, ["gemini-flash-latest", "gemini-flash-latest", "gemini-flash-latest", "gemini-2.5-flash"]);
+    mode = "all-busy";
+    await assert.rejects(ai.aiCam(env, new Uint8Array([1])), (e) => e.busy === true);
+
+    // образец упал из-за перегрузки → понятный текст и «Повторить»
+    const secret = await sha256hex(`report:${BOT}`);
+    await api("learn", { url: "https://vm.tiktok.com/ZGd44R1G7/" });
+    const id = (await api("learn", {})).data.refs[0].id;
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.includes("/upload/v1beta/files")) return new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/up/1" } });
+      if (u.endsWith("/up/1")) return Response.json({ file: { name: "files/f1", uri: "u", state: "ACTIVE" } });
+      if (u.includes(":generateContent")) return Response.json({ error: { message: "high demand" } }, { status: 503 });
+      return prev(url, init);
+    };
+    await worker.fetch(new Request(`https://w.example/ref?id=${id}`, { method: "POST", headers: { "X-Report-Secret": secret }, body: new Uint8Array(10) }), env, {});
+    let L = (await api("learn", {})).data;
+    assert.equal(L.refs[0].status, "error");
+    assert.match(L.refs[0].error, /Google/);
+    calls.length = 0;
+    L = (await api("learn", { retry: id })).data;
+    assert.equal(L.refs.length, 1, "старая неудачная запись заменена новой");
+    assert.equal(L.refs[0].status, "wait");
+    assert.equal(JSON.parse(calls.find((c) => c.url.includes("learn.yml")).body.inputs.ref).url, "https://vm.tiktok.com/ZGd44R1G7/");
+  } finally {
+    globalThis.fetch = prev;
+    ai._timing.sleep = realSleep;
+  }
+});

@@ -440,13 +440,16 @@ export async function startLearn(env, origin, src) {
   const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const refs = await loadRefs(env);
   if (src.url && refs.some((r) => r.url === src.url && r.status !== "error")) throw new Error(tr(await getLang(env))("ref_dup"));
+  // повтор неудачного: старая запись уходит, новая встаёт наверх
+  const old = refs.findIndex((r) => r.status === "error" && ((src.url && r.url === src.url) || (src.file_id && r.file_id === src.file_id)));
+  if (old >= 0) refs.splice(old, 1);
   const resp = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${LEARN_FILE}/dispatches`, {
     method: "POST",
     headers: { ...ghHeaders(env), "content-type": "application/json" },
     body: JSON.stringify({ ref: env.GITHUB_REF || "main", inputs: { ref: JSON.stringify({ id, ...src }), report_url: `${origin}/report` } }),
   });
   if (resp.status !== 204) throw new Error(`GitHub ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
-  refs.unshift({ id, url: src.url || "", kind: src.url ? "link" : "video", at: Date.now(), status: "wait" });
+  refs.unshift({ id, url: src.url || "", file_id: src.file_id || "", kind: src.url ? "link" : "video", at: Date.now(), status: "wait" });
   await env.STATE.put("refs", JSON.stringify(refs.slice(0, REF_MAX)));
   return { id, count: refs.filter((r) => r.status === "ok").length };
 }
@@ -478,7 +481,7 @@ async function handleRef(request, env, url) {
   try {
     a = await aiRef(env, body, lang);
   } catch (e) {
-    const msg = String((e && e.message) || e).slice(0, 200);
+    const msg = aiError(e, t);
     await finish({ status: "error", error: msg });
     await send(env, env.TELEGRAM_OWNER_ID, `${t("ref_fail")}: ${escapeHtml(msg)}`);
     return Response.json({ ok: false, error: msg });
@@ -489,6 +492,13 @@ async function handleRef(request, env, url) {
     reply_markup: { inline_keyboard: [[{ text: t("open_app"), web_app: { url: `${(env.WORKER_URL || url.origin).replace(/\/$/, "")}/app` } }]] },
   });
   return Response.json({ ok: true, a });
+}
+
+// ошибка Gemini → понятный текст
+function aiError(e, t) {
+  if (e && e.busy) return t("api_ai_busy");
+  if (e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""))) return t("api_ai_limit");
+  return `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}`;
 }
 
 function refLine(a, t) {
@@ -1226,8 +1236,7 @@ async function handleApi(request, env, url) {
         idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang, taste: await tasteFor(env) });
       } catch (e) {
         console.error("ai", e && e.message);
-        const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
-        return { error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}` };
+        return { error: aiError(e, t) };
       }
       // время из ИИ (от начала превью) → время записи стрима
       const ai = {
@@ -1250,6 +1259,11 @@ async function handleApi(request, env, url) {
   if (path === "learn") {
     if (request.method === "POST") {
       if (typeof body.rules === "string") await env.STATE.put("rules", body.rules.replace(/\s+/g, " ").trim().slice(0, 600));
+      if (body.retry) {
+        const r = (await loadRefs(env)).find((x) => x.id === String(body.retry));
+        if (!r || (!r.url && !r.file_id)) return json({ error: t("ref_fail") }, 400);
+        try { await startLearn(env, origin, r.url ? { url: r.url } : { file_id: r.file_id }); } catch (e) { return json({ error: e.message }, 400); }
+      }
       if (body.remove) await env.STATE.put("refs", JSON.stringify((await loadRefs(env)).filter((r) => r.id !== String(body.remove))));
       if (body.url) {
         const u = (String(body.url).match(REF_URL_RE) || [])[0];
@@ -1285,8 +1299,7 @@ async function handleApi(request, env, url) {
         cam = await aiCam(env, jpeg);
       } catch (e) {
         console.error("cam", e && e.message);
-        const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
-        return { error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}` };
+        return { error: aiError(e, t) };
       }
       const fresh = await loadClips(env);
       const i = fresh.findIndex((x) => x.id === c.id);
