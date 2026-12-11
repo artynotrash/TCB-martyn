@@ -58,3 +58,9 @@ def test_render_blur_zoom_and_shift(sample, tmp_path, blur):
                           cfg={"preset": "ultrafast"}, blur=blur)
     info = probe(Path(out))
     assert (info["width"], info["height"]) == (1080, 1920)
+
+
+def test_render_cuts_out_pauses(sample, tmp_path):
+    out = render_vertical(sample, tmp_path / "skip.mp4", 0.5, 4.0, "blur", {}, skips=[(1.0, 2.0), (3.0, 3.5)])
+    info = probe(out)
+    assert info["has_audio"] and abs(info["duration"] - 2.5) < 0.15

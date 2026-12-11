@@ -206,3 +206,24 @@ def test_words_file_keeps_fragment_speech(tmp_path):
     f = run.words_file(words, 100.0, 40.0, tmp_path / "w.json")
     assert json.loads(f.read_text()) == [[0.5, 1.0, "Whoa."], [30.0, 30.5, "end."]]
     assert run.words_file([], 0, 10, tmp_path / "x.json") is None
+
+
+def test_build_params_skips_are_relative_and_clean():
+    p = run.build_params({"video_id": "v1", "start": 100, "end": 130,
+                          "skips": [[105, 108.5], [107, 109], [100.1, 100.2], [120, 140], "x", [None, 1]]})
+    # от начала клипа, по порядку, без наложений и слишком коротких; край обрезан по концу клипа
+    assert p["skips"] == [(5.0, 8.5), (20.0, 30.0)]
+    assert run.build_params({"video_id": "v1", "start": 0, "end": 10})["skips"] == []
+
+
+def test_build_passes_skips_and_reports_short_length(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(run, "vod_stream_url", lambda vid: "https://hls/" + vid)
+    monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080, "has_audio": True})
+    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, cfg, **k: calls.append((dur, k["skips"])))
+    tg = FakeTgSent()
+    settings = {"mode": "build", "ui_lang": "ru", "build": {
+        "id": "job12301", "video_id": "v1", "start": 40, "end": 70, "format": "blur", "skips": [[45, 49], [60, 62]]}}
+    assert run.process_build(tg, settings, {}, tmp_path)
+    assert calls == [(30.0, [(5.0, 9.0), (20.0, 22.0)])]
+    assert tg.videos[0][1]["duration"] == 24.0

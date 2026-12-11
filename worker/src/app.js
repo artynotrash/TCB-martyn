@@ -174,6 +174,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tl .mo{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.07)}
 .tl .ph{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.8);left:0;pointer-events:none}
 .tl{cursor:pointer}
+.tl .sk{position:absolute;top:0;bottom:0;z-index:1;background:repeating-linear-gradient(135deg,rgba(11,10,15,.85) 0 3px,rgba(255,77,94,.55) 3px 6px)}
 .tl .sel{position:absolute;top:0;bottom:0;border-radius:8px;background:linear-gradient(180deg,rgba(169,116,255,.45),rgba(138,75,255,.25));border:2px solid #b38cff;box-shadow:0 0 16px rgba(138,75,255,.5)}
 .tlx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
 .trim{display:flex;align-items:center;gap:8px}
@@ -262,7 +263,7 @@ var TX = {
     cancelJob: "Отменить", cancelAgain: "Нажмите ещё раз — отменю", cancelled: "Отменено", jobCancelled: "Отменил",
     styleTitle: "Стиль плашки", presets: "Готовые", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
-    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", learnRetry: "Повторить", learnTitle: "Обучение ИИ", learnChip: "Обучение", learnText: "Присылайте боту в чат ссылки на TikTok / YouTube Shorts или сами видео — ролики, на которые хотите быть похожи (в TikTok: «Поделиться» → «Копировать ссылку» → вставить боту). ИИ посмотрит каждый и запомнит раскладку, длину, заголовки, плашку и монтаж. Чем больше образцов — тем точнее.", learnUrl: "Ссылка на ролик", learnAdd: "Добавить", learnGot: "Что ИИ понял", learnNone: "Пока нет образцов — пришлите первый.", learnLen: "длина", learnCaps: "заголовки капсом", learnHooks: "заголовки как в образцах", learnStyle: "Взять стиль плашки из образцов", learnStyled: "Стиль плашки взят из образцов", learnRules: "Ваши правила (ИИ будет их соблюдать)", learnRulesPh: "Например: заголовки капсом, коротко, с 💀; клип 15–25 с; начинать сразу с действия", learnSave: "Сохранить", learnSaved: "Сохранено", learnList: "Образцы", learnWait: "ИИ смотрит…", learnErr: "не получилось", learnAdded: "Добавил — ИИ посмотрит за 1–3 мин", learnOn: "учится на образцах", lay_split: "вебка сверху + экран", lay_crop: "9:16 кадр", lay_blur: "9:16 с размытием", lay_wide: "16:9", lay_other: "другое", extNote: function (x) { return "Клип длиннее фрагмента: " + x + " из записи стрима. В превью этих секунд нет, в готовом видео будут."; }, extBefore: "до начала", extAfter: "с после конца", aiWhole: "весь фрагмент, как в чате", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "Нажмите «Идея» — ИИ посмотрит клип со звуком и сам обрежет его внутри фрагмента (начало — сразу с действия, конец — после фразы), поменяет формат (вебка сверху, если она есть), заголовок и место плашки, всё сразу видно в превью. «Авто-монтаж» — то же самое и сразу соберёт готовое видео.", aiUndo: "Вернуть как было", aiDid: "ИИ поменял:", aiCut: "обрезка", aiFmt: "формат", aiTtl: "заголовок", aiBuilding: "Готовое видео собирается — пришлю в чат через 2–3 мин (ход — во вкладке «Сейчас»).", aiSame: "ИИ оставил как было", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", learnRetry: "Повторить", learnTitle: "Обучение ИИ", learnChip: "Обучение", learnText: "Присылайте боту в чат ссылки на TikTok / YouTube Shorts или сами видео — ролики, на которые хотите быть похожи (в TikTok: «Поделиться» → «Копировать ссылку» → вставить боту). ИИ посмотрит каждый и запомнит раскладку, длину, заголовки, плашку и монтаж. Чем больше образцов — тем точнее.", learnUrl: "Ссылка на ролик", learnAdd: "Добавить", learnGot: "Что ИИ понял", learnNone: "Пока нет образцов — пришлите первый.", learnLen: "длина", learnCaps: "заголовки капсом", learnHooks: "заголовки как в образцах", learnStyle: "Взять стиль плашки из образцов", learnStyled: "Стиль плашки взят из образцов", learnRules: "Ваши правила (ИИ будет их соблюдать)", learnRulesPh: "Например: заголовки капсом, коротко, с 💀; клип 15–25 с; начинать сразу с действия", learnSave: "Сохранить", learnSaved: "Сохранено", learnList: "Образцы", learnWait: "ИИ смотрит…", learnErr: "не получилось", learnAdded: "Добавил — ИИ посмотрит за 1–3 мин", learnOn: "учится на образцах", lay_split: "вебка сверху + экран", lay_crop: "9:16 кадр", lay_blur: "9:16 с размытием", lay_wide: "16:9", lay_other: "другое", extNote: function (x) { return "Клип длиннее фрагмента: " + x + " из записи стрима. В превью этих секунд нет, в готовом видео будут."; }, extBefore: "до начала", extAfter: "с после конца", aiWhole: "весь фрагмент, как в чате", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "Нажмите «Идея» — ИИ посмотрит клип со звуком и сам обрежет его внутри фрагмента (начало — сразу с действия, конец — после фразы), вырежет пустые паузы (а паузы, где на экране что-то важное, оставит), поменяет формат (вебка сверху, если она есть), заголовок и место плашки, всё сразу видно в превью. «Авто-монтаж» — то же самое и сразу соберёт готовое видео.", aiUndo: "Вернуть как было", aiDid: "ИИ поменял:", aiCut: "обрезка", aiFmt: "формат", aiTtl: "заголовок", aiBuilding: "Готовое видео собирается — пришлю в чат через 2–3 мин (ход — во вкладке «Сейчас»).", aiSame: "ИИ оставил как было", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", aiPauses: function (n, x) { return "убрал паузы: " + n + " (−" + x + " с)"; }, aiKept: function (n) { return "оставил пауз: " + n; }, aiNoPause: "пауз нет", skipOff: "Оставить паузы", skipOn: "Убирать паузы", skipOffNote: "Паузы оставлены — клип будет без вырезок", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
     errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
   },
@@ -315,7 +316,7 @@ var TX = {
     cancelJob: "Cancel", cancelAgain: "Tap again to cancel", cancelled: "Cancelled", jobCancelled: "Cancelled",
     styleTitle: "Plate style", presets: "Presets", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
-    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", learnRetry: "Retry", learnTitle: "Teach the AI", learnChip: "Teach", learnText: "Send the bot TikTok / YouTube Shorts links or the videos themselves — clips you want yours to look like (in TikTok: Share → Copy link → paste to the bot). AI watches each one and learns the layout, length, titles, plate and editing. The more references, the better.", learnUrl: "Video link", learnAdd: "Add", learnGot: "What the AI learned", learnNone: "No references yet — send the first one.", learnLen: "length", learnCaps: "titles in caps", learnHooks: "titles like in the references", learnStyle: "Use the plate style from references", learnStyled: "Plate style taken from the references", learnRules: "Your rules (the AI will follow them)", learnRulesPh: "E.g.: titles in caps, short, with 💀; clip 15–25 s; start right with the action", learnSave: "Save", learnSaved: "Saved", learnList: "References", learnWait: "AI is watching…", learnErr: "failed", learnAdded: "Added — AI will watch it in 1–3 min", learnOn: "learns from references", lay_split: "webcam on top + screen", lay_crop: "9:16 crop", lay_blur: "9:16 blurred", lay_wide: "16:9", lay_other: "other", extNote: function (x) { return "The clip is longer than the fragment: " + x + " from the stream recording. Not in the preview, but in the final video."; }, extBefore: "before the start", extAfter: "s after the end", aiWhole: "the whole fragment, as in the chat", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "Tap “Idea” — AI watches the clip with sound and trims it inside the fragment (start right at the action, end after the sentence), changes the format (webcam on top if there is one), the title and where the plate goes; you see it right away in the preview. “Auto edit” does the same and builds the final video at once.", aiUndo: "Undo", aiDid: "AI changed:", aiCut: "cut", aiFmt: "format", aiTtl: "title", aiBuilding: "The final video is being built — I will send it to the chat in 2–3 min (progress in the “Now” tab).", aiSame: "AI kept it as it was", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", learnRetry: "Retry", learnTitle: "Teach the AI", learnChip: "Teach", learnText: "Send the bot TikTok / YouTube Shorts links or the videos themselves — clips you want yours to look like (in TikTok: Share → Copy link → paste to the bot). AI watches each one and learns the layout, length, titles, plate and editing. The more references, the better.", learnUrl: "Video link", learnAdd: "Add", learnGot: "What the AI learned", learnNone: "No references yet — send the first one.", learnLen: "length", learnCaps: "titles in caps", learnHooks: "titles like in the references", learnStyle: "Use the plate style from references", learnStyled: "Plate style taken from the references", learnRules: "Your rules (the AI will follow them)", learnRulesPh: "E.g.: titles in caps, short, with 💀; clip 15–25 s; start right with the action", learnSave: "Save", learnSaved: "Saved", learnList: "References", learnWait: "AI is watching…", learnErr: "failed", learnAdded: "Added — AI will watch it in 1–3 min", learnOn: "learns from references", lay_split: "webcam on top + screen", lay_crop: "9:16 crop", lay_blur: "9:16 blurred", lay_wide: "16:9", lay_other: "other", extNote: function (x) { return "The clip is longer than the fragment: " + x + " from the stream recording. Not in the preview, but in the final video."; }, extBefore: "before the start", extAfter: "s after the end", aiWhole: "the whole fragment, as in the chat", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "Tap “Idea” — AI watches the clip with sound and trims it inside the fragment (start right at the action, end after the sentence), cuts empty pauses (keeps the ones where something matters on screen), changes the format (webcam on top if there is one), the title and where the plate goes; you see it right away in the preview. “Auto edit” does the same and builds the final video at once.", aiUndo: "Undo", aiDid: "AI changed:", aiCut: "cut", aiFmt: "format", aiTtl: "title", aiBuilding: "The final video is being built — I will send it to the chat in 2–3 min (progress in the “Now” tab).", aiSame: "AI kept it as it was", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", aiPauses: function (n, x) { return "cut pauses: " + n + " (−" + x + " s)"; }, aiKept: function (n) { return "kept pauses: " + n; }, aiNoPause: "no pauses", skipOff: "Keep the pauses", skipOn: "Cut the pauses", skipOffNote: "Pauses are kept — the clip has no jump cuts", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
     errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
   }
@@ -751,6 +752,13 @@ function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); 
 
 // клип — в пределах сырого фрагмента (тот же материал, что пришёл в чат)
 var EXTEND = 0;
+// вырезанные паузы, которые попадают в выбранный кусок (если не выключены)
+function edSkips(ed) {
+  if (!ed || ed.skipOff || !ed.skips) return [];
+  return ed.skips.map(function (p) { return [Math.max(p[0], ed.start), Math.min(p[1], ed.end)]; })
+    .filter(function (p) { return p[1] - p[0] >= 0.3; });
+}
+function skipSum(ed) { return edSkips(ed).reduce(function (t0, p) { return t0 + p[1] - p[0]; }, 0); }
 function lims(c) { return c.vod ? [Math.max(0, c.win[0] - EXTEND), c.win[1] + EXTEND] : [c.win[0], c.win[1]]; }
 function openEditor(id) {
   var c = clipById(id);
@@ -926,8 +934,10 @@ function viewEditor() {
   if (!c.vod) return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
   // шкала фрагмента: выбранный кусок, найденный момент, где сейчас видео; нажатие — перемотка
   h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="tl" id="tl" data-act="seek"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
-    '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' + (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
-    '<div class="tlx"><span>0:00</span><b style="color:var(--acc)">' + (extB ? "−" + mmss(extB) : mmss(ed.start - w0)) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start) + " " + t("sec") +
+    '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' +
+    edSkips(ed).map(function (p) { return '<span class="sk" style="left:' + pct(p[0]) + "%;width:" + (pct(p[1]) - pct(p[0])) + '%"></span>'; }).join("") +
+    (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
+    '<div class="tlx"><span>0:00</span><b style="color:var(--acc)">' + (extB ? "−" + mmss(extB) : mmss(ed.start - w0)) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start - skipSum(ed)) + " " + t("sec") +
     "</b><span>" + mmss(span) + "</span></div>" +
     (extB || extA ? '<span class="meta" style="white-space:normal;line-height:1.4">➕ ' + t("extNote", (extB ? "+" + extB + " " + t("sec") + " " + t("extBefore") : "") + (extB && extA ? ", " : "") + (extA ? "+" + extA + " " + t("extAfter") : "")) + "</span>" : "") +
     "</div>";
@@ -992,6 +1002,11 @@ function syncPlayer() {
   var off = c.pv_off || 0, w0 = c.win[0], span = Math.max(1, c.win[1] - c.win[0]);
   var wt = off + v.currentTime;
   if (!v.paused && wt >= ed.end - w0) { v.pause(); v.currentTime = Math.max(0, ed.start - w0 - off); }
+  else if (!v.paused) {
+    // вырезанную паузу превью перепрыгивает — как будет в готовом клипе
+    var sk = edSkips(ed).find(function (p) { return w0 + wt >= p[0] && w0 + wt < p[1] - 0.05; });
+    if (sk) v.currentTime = sk[1] - w0 - off;
+  }
   var ph = document.getElementById("ph");
   if (ph) ph.style.left = Math.max(0, Math.min(100, wt / span * 100)).toFixed(2) + "%";
   var win = document.getElementById("win");
@@ -1379,6 +1394,7 @@ function aiCard(c) {
   h += (a.what ? '<span style="font-size:14px;line-height:1.4">' + esc(a.what) + "</span>" : "") +
     '<span class="meta">✂️ ' + mmss(a.start - c.win[0]) + " – " + mmss(a.end - c.win[0]) + " · " + Math.round(a.end - a.start) + " " + t("sec") +
     " · " + (a.format === "wide" ? "16:9" : "9:16") + " " + fmt + (a.why ? " · " + esc(a.why) : "") + "</span>" +
+    pauseLine(a, ed) +
     '<div class="aitl">' + a.titles.map(function (tt, i) {
       return '<button class="aiti' + (ed.text === tt ? " on" : "") + '" data-act="ai-title" data-v="' + i + '">' + esc(tt) + "</button>";
     }).join("") + "</div>" +
@@ -1387,12 +1403,24 @@ function aiCard(c) {
     (c.vod ? '<button class="btn pri" style="flex:1;height:46px" data-act="ai-auto"' + (buildJob(c.id) ? " disabled" : "") + ">" + I.wand + t("aiAuto") + "</button>" : "") + "</div>";
   return h + (a.video ? "" : '<span class="meta">' + t("aiNoVideo") + "</span>") + "</section>";
 }
+// что ИИ сделал с паузами: сколько вырезал, сколько оставил и почему; кнопка «Оставить / Убирать паузы»
+function pauseLine(a, ed) {
+  var n = (a.skips || []).length, kept = a.kept || 0;
+  if (!n && !kept) return "";
+  var x = (a.skips || []).reduce(function (t0, p) { return t0 + p[1] - p[0]; }, 0);
+  var txt = "🔇 " + (n ? t("aiPauses", n, x.toFixed(1)) : "") + (n && kept ? " · " : "") + (kept ? t("aiKept", kept) : "") +
+    (a.pause_note ? " — " + esc(a.pause_note) : "");
+  return '<span class="meta" style="white-space:normal;line-height:1.4">' + txt + "</span>" +
+    (n ? '<button class="chip sm" style="align-self:flex-start" data-act="ai-skips">' + (ed.skipOff ? t("skipOn") : t("skipOff")) + "</button>" +
+      (ed.skipOff ? '<span class="meta">' + t("skipOffNote") + "</span>" : "") : "");
+}
 // применить идею: обрезка внутри фрагмента, формат, место плашки и первый заголовок (если текст ещё пустой или от ИИ)
 function applyIdea(c, a, force) {
   var ed = S.ed;
   // кусок внутри сырого фрагмента: начало — сразу с действия, конец — после фразы
   ed.start = Math.max(c.win[0], Math.min(c.win[1] - 3, a.start));
   ed.end = Math.min(c.win[1], Math.max(ed.start + 3, a.end));
+  ed.skips = (a.skips || []).slice(); ed.skipOff = false;  // паузы, которые ИИ решил вырезать
   ed.format = a.format;
   if (a.format === "crop") ed.auto = true;
   ed.style.pos = a.pos; ed.style.y = POS_Y[a.pos];
@@ -1408,6 +1436,7 @@ function applyAndShow(c, a, auto) {
   if (Math.abs(before.start - ed.start) > 0.2 || Math.abs(before.end - ed.end) > 0.2) ch.push("✂️ " + t("aiCut") + " " + mmss(ed.start - c.win[0]) + "–" + mmss(ed.end - c.win[0]));
   if (before.format !== ed.format) ch.push("📐 " + t("aiFmt") + " " + ({ crop: t("fCropS"), blur: t("fBlurS"), wide: "16:9", split: t("fSplitS") })[ed.format]);
   if (before.text !== ed.text) ch.push("💬 " + t("aiTtl") + " «" + esc(ed.text) + "»");
+  if (edSkips(ed).length) ch.push("🔇 " + t("aiPauses", edSkips(ed).length, skipSum(ed).toFixed(1)));
   S.aiUndo = { id: c.id, ed: before };
   S.aiDone = { id: c.id, auto: !!auto, changes: ch };
   S.vt = null;
@@ -1437,7 +1466,7 @@ function startBuild() {
   S.pending.build = 1;
   saveEd();
   haptic();
-  api("build", { id: c.id, start: ed.start, end: ed.end, format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame, zoom: ed.zoom, bx: ed.bx,
+  api("build", { id: c.id, start: ed.start, end: ed.end, skips: edSkips(ed), format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame, zoom: ed.zoom, bx: ed.bx,
     split: ed.format === "split" ? splitOf(c, ed) : null, text: ed.text, style: ed.style }).then(function (d) {
     S.jobs = [d.job].concat(S.jobs);
     toast(t("buildStarted"));
@@ -1945,6 +1974,7 @@ function onClick(e) {
     if (act === "ai-auto") { askAi(c, "auto"); return; }
     if (act === "split-reset") { ed.split = null; splitOf(c, ed); haptic(); saveEd(); render(); return; }
     if (act === "ai-apply") { haptic(); applyAndShow(c, c.ai, false); return; }
+    if (act === "ai-skips") { ed.skipOff = !ed.skipOff; saveEd(); haptic(); render(); return; }
     if (act === "ai-undo") { if (S.aiUndo && S.aiUndo.id === c.id) { S.ed = S.aiUndo.ed; S.aiUndo = null; S.aiDone = null; saveEd(); haptic(); render(); } return; }
     if (act === "ai-title") { ed.text = c.ai.titles[Number(el.dataset.v)] || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "shape-reset") {

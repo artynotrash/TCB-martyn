@@ -849,6 +849,25 @@ async function handleProgress(request, env) {
   return new Response("ok");
 }
 
+// Вырезанные паузы для сборки: [[от, до], …] во времени записи, внутри [start, end],
+// по порядку и без наложений; слишком короткие отбрасываются.
+export function cleanSkips(raw, start, end) {
+  const out = [];
+  for (const x of Array.isArray(raw) ? raw.slice(0, 40) : []) {
+    if (!Array.isArray(x)) continue;
+    const a = Math.round(Math.max(start, Number(x[0])) * 100) / 100, b = Math.round(Math.min(end, Number(x[1])) * 100) / 100;
+    if (!(b - a >= 0.3)) continue;
+    out.push([a, b]);
+  }
+  out.sort((p, q) => p[0] - q[0]);
+  const merged = [];
+  for (const p of out) {
+    const last = merged[merged.length - 1];
+    if (last && p[0] <= last[1]) last[1] = Math.max(last[1], p[1]); else merged.push(p);
+  }
+  return merged.slice(0, 30);
+}
+
 // ---------------------------------------------------------------------------
 // Клипы: что бот прислал (сырые фрагменты) — для вкладки «Клипы» и редактора.
 // Всё в одном ключе KV «clips» (одна запись на клип), последние 100 за 30 дней.
@@ -1304,7 +1323,7 @@ async function handleApi(request, env, url) {
       // время из ИИ (от начала превью) → время записи стрима
       // секунды превью → секунды записи; всегда внутри сырого фрагмента
       const at = (x) => Math.round(Math.max(c.win[0], Math.min(c.win[1], c.win[0] + off + x)) * 100) / 100;
-      const ai = { ...idea, start: at(idea.start), end: at(idea.end), at: Date.now() };
+      const ai = { ...idea, start: at(idea.start), end: at(idea.end), skips: (idea.skips || []).map(([a, b]) => [at(a), at(b)]), at: Date.now() };
       const fresh = await loadClips(env);
       const i = fresh.findIndex((x) => x.id === c.id);
       if (i >= 0) {
@@ -1382,9 +1401,11 @@ async function handleApi(request, env, url) {
     if (!(start >= c.win[0] - 0.05 && end <= c.win[1] + 0.05 && end - start >= 3 && end - start <= 240)) {
       return json({ error: t("api_bad_range") }, 400);
     }
+    const skips = cleanSkips(body.skips, start, end);
+    if (end - start - skips.reduce((t, [a, b]) => t + b - a, 0) < 3) return json({ error: t("api_bad_range") }, 400);
     const frame = body.frame === "auto" ? "auto" : Math.max(0, Math.min(1, num(body.frame ?? 0.5)));
     const build = {
-      id: c.id, video_id: c.video_id, start, end,
+      id: c.id, video_id: c.video_id, start, end, skips,
       format: FORMATS.includes(body.format) ? body.format : "crop", frame,
       zoom: Math.round(Math.max(0.5, Math.min(3, num(body.zoom ?? 1.35))) * 100) / 100,
       split: cleanSplit(body.split), cam: c.cam || null,
