@@ -5,6 +5,8 @@
 //   POST /report    — отчёт от GitHub Actions (сколько клипов отправлено), для /status;
 //   POST /progress  — ход обработки от GitHub Actions (этапы, «клип 3 из 8») для мини-приложения;
 //   POST /clip      — данные отправленного клипа от GitHub Actions (вкладка «Клипы», редактор);
+//   POST /media     — превью клипа от GitHub Actions: видео 360p и картинка (хранятся в KV 30 дней);
+//   GET  /m/<id>/<v|p>?k=… — отдаёт превью приложению (ссылка подписана, видео — с перемоткой);
 //   GET  /app       — мини-приложение Telegram (страница), /api/* — его запросы;
 //   GET  /          — проверка, что Worker жив.
 //
@@ -16,6 +18,7 @@
 //   job:<id>            — JSON задачи: кто, что, этапы, статус (живёт 3 дня)
 //   clips               — JSON [клип, …] последних 100 отправленных клипов, новые первыми
 //   ui_lang             — язык приложения и сообщений бота: ru | en
+//   media:<v|p>:<id>    — превью клипа (видео / картинка), живёт 30 дней
 //
 // Секреты (заливаются автоматически из GitHub Secrets при деплое):
 //   TELEGRAM_BOT_TOKEN, TELEGRAM_OWNER_ID, GH_DISPATCH_TOKEN,
@@ -58,6 +61,12 @@ export default {
       }
       if (request.method === "POST" && url.pathname === "/clip") {
         return await handleClip(request, env);
+      }
+      if (request.method === "POST" && url.pathname === "/media") {
+        return await handleMediaUpload(request, env, url);
+      }
+      if (request.method === "GET" && url.pathname.startsWith("/m/")) {
+        return await handleMedia(request, env, url);
       }
       if (url.pathname === "/app") {
         return new Response(APP_HTML, {
@@ -730,6 +739,10 @@ export function cleanClip(b) {
     url: /^https:\/\/(clips|www)\.twitch\.tv\//.test(String(b.url || "")) ? str(b.url, 200) : "",
     msg: Math.round(num(b.msg)) || null,
     thumb: str(b.thumb, 200),
+    pv: !!b.pv,
+    pp: !!b.pp,
+    pv_off: Math.max(0, num(b.pv_off)),
+    track: Array.isArray(b.track) ? b.track.slice(0, 300).map(pair).map(([t, x]) => [t, Math.max(0, Math.min(1, x))]) : [],
     created: Date.now(),
   };
 }
@@ -744,7 +757,59 @@ export function cleanStyle(st) {
     weight: w,
     outline: Math.max(0, Math.min(2, Math.round(num(s.outline)))),
     pos: ["top", "middle", "bottom"].includes(s.pos) ? s.pos : "top",
+    y: Number.isFinite(Number(s.y)) && s.y !== null && s.y !== "" ? Math.max(0.05, Math.min(0.95, Number(s.y))) : null,
   };
+}
+
+// Превью клипа: ссылка подписана токеном бота — тег <video> не умеет слать заголовки.
+export async function mediaSig(env, id, kind) {
+  return (await sha256hex(`media:${env.TELEGRAM_BOT_TOKEN}:${id}:${kind}`)).slice(0, 32);
+}
+
+async function withMediaUrls(env, clips) {
+  return Promise.all(clips.map(async (c) => ({
+    ...c,
+    mv: c.pv ? `/m/${c.id}/v?k=${await mediaSig(env, c.id, "v")}` : "",
+    mp: c.pp ? `/m/${c.id}/p?k=${await mediaSig(env, c.id, "p")}` : "",
+  })));
+}
+
+const MEDIA_MAX = 20 * 1024 * 1024;
+
+async function handleMediaUpload(request, env, url) {
+  const expected = await sha256hex(`report:${env.TELEGRAM_BOT_TOKEN}`);
+  if (request.headers.get("X-Report-Secret") !== expected) return new Response("forbidden", { status: 403 });
+  const id = url.searchParams.get("id") || "";
+  const kind = url.searchParams.get("kind");
+  if (!CLIP_ID_RE.test(id) || !["v", "p"].includes(kind)) return new Response("bad media", { status: 400 });
+  const body = await request.arrayBuffer();
+  if (!body.byteLength || body.byteLength > MEDIA_MAX) return new Response("too big", { status: 413 });
+  await env.STATE.put(`media:${kind}:${id}`, body, { expirationTtl: CLIP_DAYS * 86400 });
+  return new Response("ok");
+}
+
+async function handleMedia(request, env, url) {
+  const [, , id, kind] = url.pathname.split("/");
+  if (!CLIP_ID_RE.test(id || "") || !["v", "p"].includes(kind)) return new Response("not found", { status: 404 });
+  if (url.searchParams.get("k") !== (await mediaSig(env, id, kind))) return new Response("forbidden", { status: 403 });
+  const buf = await env.STATE.get(`media:${kind}:${id}`, "arrayBuffer");
+  if (!buf) return new Response("not found", { status: 404 });
+  const type = kind === "v" ? "video/mp4" : "image/jpeg";
+  const base = { "content-type": type, "accept-ranges": "bytes", "cache-control": "private, max-age=86400" };
+  const size = buf.byteLength;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range") || "");
+  if (m && (m[1] || m[2])) {
+    let start, end;
+    if (m[1]) { start = Number(m[1]); end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; }
+    else { start = Math.max(0, size - Number(m[2])); end = size - 1; }
+    if (start >= size || start > end) {
+      return new Response(null, { status: 416, headers: { ...base, "content-range": `bytes */${size}` } });
+    }
+    return new Response(buf.slice(start, end + 1), {
+      status: 206, headers: { ...base, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) },
+    });
+  }
+  return new Response(buf, { headers: { ...base, "content-length": String(size) } });
 }
 
 async function loadClips(env) {
@@ -939,7 +1004,7 @@ async function handleApi(request, env, url) {
   }
 
   if (path === "clips") {
-    return json({ clips: await loadClips(env) });
+    return json({ clips: await withMediaUrls(env, await loadClips(env)) });
   }
 
   if (path === "thumb") {
@@ -991,6 +1056,9 @@ async function handleApi(request, env, url) {
   if (path === "clip-remove") {
     const clips = await loadClips(env);
     await env.STATE.put("clips", JSON.stringify(clips.filter((c) => c.id !== String(body.id))));
+    if (CLIP_ID_RE.test(String(body.id))) {
+      await Promise.all(["v", "p"].map((k) => env.STATE.delete(`media:${k}:${body.id}`)));
+    }
     return json({ ok: true });
   }
 

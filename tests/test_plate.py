@@ -35,5 +35,20 @@ def test_long_text_fits_two_lines():
 
 def test_style_is_cleaned():
     s = clean_style({"bg": "pink", "opacity": "300", "weight": "720", "outline": 9, "pos": "left", "color": "x"})
-    assert s == {"bg": "white", "opacity": 100, "color": "black", "weight": 800, "outline": 2, "pos": "top"}
+    assert s == {"bg": "white", "opacity": 100, "color": "black", "weight": 800, "outline": 2, "pos": "top", "y": None}
     assert contrast((255, 255, 255)) == (0, 0, 0) and contrast((17, 17, 17)) == (255, 255, 255)
+
+
+def test_vertical_slider_position(tmp_path):
+    img = Image.open(render_plate("text", {"y": 0.33, "bg": "black"}, 1080, 1920, tmp_path / "y.png"))
+    box = img.getbbox()
+    assert abs((box[1] + box[3]) / 2 / 1920 - 0.33) < 0.01
+    assert clean_style({"y": "2"})["y"] == 0.95 and clean_style({"y": "x"})["y"] is None
+
+
+def test_zero_opacity_keeps_text(tmp_path):
+    img = Image.open(render_plate("TEXT", {"bg": "white", "opacity": 0, "color": "red"}, 1080, 1920, tmp_path / "o.png"))
+    box = img.getbbox()
+    assert box is not None  # текст есть
+    alphas = [a for *_, a in img.crop(box).getdata()]
+    assert max(alphas) == 255 and min(alphas) == 0  # текст непрозрачный, вокруг прозрачно

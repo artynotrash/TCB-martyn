@@ -9,7 +9,7 @@ const BOT = "123:abc";
 class MemKV {
   constructor() { this.m = new Map(); }
   async get(k, type) { const v = this.m.get(k); if (v === undefined) return null; return type === "json" ? JSON.parse(v) : v; }
-  async put(k, v) { this.m.set(k, v); }
+  async put(k, v, opts) { this.m.set(k, v); this.opts = { ...(this.opts || {}), [k]: opts }; }
   async delete(k) { this.m.delete(k); }
 }
 
@@ -213,7 +213,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal(s.mode, "build");
   assert.equal(s.ui_lang, "ru");
   assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3,
-    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom" },
+    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom", y: null },
     display: "Lacy", msg: 55 });
 
   // готовый клип отмечается в записи
@@ -253,4 +253,45 @@ test("language switch changes bot texts, commands and job settings", async () =>
   assert.match(sent.body.text, /Twitch stream clipper/);
   assert.equal(sent.body.reply_markup.inline_keyboard[0][0].text, "Open the app");
   assert.equal((await api("lang", { lang: "de" })).data.lang, "ru", "только ru и en");
+});
+
+test("clip previews: upload from Actions, signed links, video with ranges", async () => {
+  const { env, api } = setup();
+  const secret = await sha256hex(`report:${BOT}`);
+  const up = (id, kind, bytes, sec = secret) => worker.fetch(new Request(`https://w.example/media?id=${id}&kind=${kind}`, {
+    method: "POST", headers: { "X-Report-Secret": sec }, body: bytes,
+  }), env, {});
+  const video = new Uint8Array(1000).map((_, i) => i % 256);
+  assert.equal((await up("job12301", "v", video, "bad")).status, 403);
+  assert.equal((await up("job12301", "x", video)).status, 400);
+  assert.equal((await up("job12301", "v", video)).status, 200);
+  assert.equal((await up("job12301", "p", new Uint8Array([9, 9]))).status, 200);
+  assert.equal(env.STATE.opts["media:v:job12301"].expirationTtl, 30 * 86400);
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job12301", login: "lacy", video_id: "1", vod: true, win: [0, 60], sel: [15, 45], pv: true, pp: true,
+      track: [[0, 0.5], [0.5, 1.7]], pv_off: 15 }),
+  }), env, {});
+  const c = (await api("clips")).data.clips[0];
+  assert.deepEqual(c.track, [[0, 0.5], [0.5, 1]]);
+  assert.equal(c.pv_off, 15);
+  assert.match(c.mv, /^\/m\/job12301\/v\?k=[0-9a-f]{32}$/);
+  const get = (path, headers = {}) => worker.fetch(new Request("https://w.example" + path, { headers }), env, {});
+  assert.equal((await get("/m/job12301/v?k=wrong")).status, 403);
+  assert.equal((await get(c.mv.replace("/v?", "/p?"))).status, 403, "подпись своя для видео и картинки");
+  const full = await get(c.mv);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("accept-ranges"), "bytes");
+  assert.equal((await full.arrayBuffer()).byteLength, 1000);
+  const part = await get(c.mv, { Range: "bytes=10-19" });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-range"), "bytes 10-19/1000");
+  assert.deepEqual([...new Uint8Array(await part.arrayBuffer())], [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  assert.equal((await get(c.mv, { Range: "bytes=990-" })).headers.get("content-range"), "bytes 990-999/1000");
+  assert.equal((await get(c.mv, { Range: "bytes=5000-" })).status, 416);
+  const pic = await get(c.mp);
+  assert.equal(pic.headers.get("content-type"), "image/jpeg");
+
+  await api("clip-remove", { id: "job12301" });
+  assert.equal(await env.STATE.get("media:v:job12301"), null);
 });

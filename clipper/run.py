@@ -26,6 +26,7 @@ from .detect import (Candidate, Event, Moment, chat_events, loudness_events, lou
                      merge_candidates, select_viewer_clips)
 from .framing import plan_crop, sample_people
 from .i18n import Tr
+from .media import clip_media, upload_media
 from .plate import clean_style, clean_text, render_plate
 from .render import output_size, probe, render_vertical
 from .speech import Transcriber, snap_bounds, transcript_text
@@ -188,8 +189,13 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
     tg = Telegram(env("TELEGRAM_BOT_TOKEN"), env("TELEGRAM_OWNER_ID"))
     tw = Twitch(env("TWITCH_CLIENT_ID"), env("TWITCH_CLIENT_SECRET"))
 
-    def sink(record: dict) -> None:
-        post_clip(report_url, token, {**record, "login": login})
+    def sink(record: dict, media: dict | None = None) -> None:
+        # сначала превью (видео и картинка), потом запись клипа с отметкой, что они есть
+        flags = {}
+        for kind, path in (media or {}).items():
+            if upload_media(report_url, token, record["id"], kind, path):
+                flags["p" + kind] = True
+        post_clip(report_url, token, {**record, **flags, "login": login})
 
     if settings.get("mode") == "build":
         # Кнопка «Собрать» в редакторе: один клип из записи по заданным границам, формату и тексту.
@@ -346,14 +352,16 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
             result = tg.video(raw, "\n".join(lines), width=rd["width"], height=rd["height"], duration=raw_dur)
             sent += 1
             if sink:
+                extra, media = clip_media(raw, raw_dur, (start - raw_start, end - raw_start), rd["width"],
+                                          rd["height"], config.get("framing", {}), workdir, f"{idx:02d}")
                 sink({
                     "id": clip_id(settings.get("job_id"), idx), "kind": kind, "display": display,
                     "video_id": stream.video_id, "vod": True, "n": idx,
                     "win": [round(raw_start, 2), round(raw_start + raw_dur, 2)],
                     "sel": [round(start, 2), round(end, 2)], "src": [info["width"], info["height"]],
                     "quote": said[:200], "why": c.describe(tr.lang)[:120], "score": round(c.score, 1),
-                    "stream_title": (stream.title or "")[:100], **sent_info(result),
-                })
+                    "stream_title": (stream.title or "")[:100], **sent_info(result), **extra,
+                }, media)
         except Exception as e:  # noqa: BLE001 — один сломанный момент не останавливает остальные
             traceback.print_exc()
             tg.message(tr("moment_failed", i=idx, link=vod_link(stream.video_id, c.start), err=esc(str(e)[:300])))
@@ -423,6 +431,10 @@ def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, 
             if sink:
                 c = m.clip
                 start = float(c.get("vod_offset") or 0) + m.start
+                extra, media = clip_media(out, m.duration, (0.0, m.duration), dims["width"], dims["height"],
+                                          {}, workdir, f"{idx:02d}")
+                # превью — сам клип; окно для обрезки в записи шире (±15 с), но в превью его нет
+                extra["pv_off"] = round(start - max(0.0, start - pad), 2)
                 sink({
                     "id": clip_id(settings.get("job_id"), idx), "kind": "top", "display": display,
                     "video_id": c.get("video_id") or "", "vod": from_vod, "n": idx,
@@ -430,8 +442,8 @@ def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, 
                     "sel": [round(start, 2), round(start + m.duration, 2)],
                     "src": [dims["width"], dims["height"]], "quote": "", "why": "",
                     "title": (c.get("title") or "")[:100], "views": int(c.get("view_count") or 0),
-                    "url": c.get("url", ""), **sent_info(result),
-                })
+                    "url": c.get("url", ""), **sent_info(result), **extra,
+                }, media)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             tg.message(tr("top_failed", i=idx, url=esc(m.clip.get("url")), err=esc(str(e)[:300])))

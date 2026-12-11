@@ -103,6 +103,8 @@ def _fake_vod(monkeypatch, n_candidates=12):
     monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080})
     monkeypatch.setattr(run, "sample_people", lambda *a: [])
     monkeypatch.setattr(run, "plan_crop", lambda *a: None)
+    monkeypatch.setattr(run, "clip_media", lambda raw, dur, moment, w, h, cfg, wd, name: (
+        {"track": [[0.0, 0.5]]}, {"v": Path(f"{name}.mp4"), "p": None}))
     stream = SimpleNamespace(started=datetime(2026, 12, 10, tzinfo=timezone.utc), title="t", vod_url="https://v", video_id="v1")
     return stream, renders
 
@@ -122,14 +124,17 @@ def test_manual_cut_sends_raw_and_records_clips(monkeypatch, tmp_path):
     tg = FakeTg()
     records = []
     settings = {"max_clips": 3, "min_len": 15, "max_len": 60, "job_id": "job123", "ui_lang": "en"}
-    assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path, sink=records.append) == 3
+    media = []
+    assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path,
+                           sink=lambda r, m=None: (records.append(r), media.append(m))) == 3
     assert renders == ["original"] * 3  # всё сырое: вертикальный клип собирается в редакторе
     assert len(tg.videos) == 3 and all("raw fragment" in c for c in tg.videos)
     assert "Found 12 moments" in tg.messages[1] and "loudness +14 dB" in tg.videos[0]
     r = records[0]
     assert r["id"] == "job12301" and r["kind"] == "cut" and r["video_id"] == "v1" and r["vod"]
     assert r["win"] == [25.0, 85.0] and r["sel"] == [40.0, 70.0]  # момент ±15 с
-    assert r["src"] == [1920, 1080]
+    assert r["src"] == [1920, 1080] and r["track"] == [[0.0, 0.5]]
+    assert media[0] == {"v": Path("01.mp4"), "p": None}  # превью для редактора
 
 
 class FakeTgSent(FakeTg):
