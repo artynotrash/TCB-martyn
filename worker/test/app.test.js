@@ -418,3 +418,87 @@ test("webcam by AI: frame goes to Gemini, box is cleaned, saved, refined box kep
     globalThis.fetch = prev;
   }
 });
+
+test("learning: TikTok link or video → Actions → AI studies it → taste goes into every idea", async () => {
+  const { env, api, calls } = setup();
+  const tgSecret = await sha256hex(`tg-webhook:${BOT}`);
+  const say = (message) => worker.fetch(new Request("https://w.example/telegram", {
+    method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": tgSecret },
+    body: JSON.stringify({ message: { chat: { id: 42 }, from: { id: 42 }, ...message } }) }), env, {});
+  await say({ text: "https://vm.tiktok.com/ZMabc123/" });
+  assert.match(calls.filter((c) => c.url.includes("/sendMessage")).pop().body.text, /GEMINI_API_KEY|Gemini/, "без ключа — понятный ответ");
+  env.GEMINI_API_KEY = "gk";
+  calls.length = 0;
+  await say({ text: "глянь https://vm.tiktok.com/ZMabc123/" });
+  const d = calls.find((c) => c.url.includes("/dispatches"));
+  assert.match(d.url, /workflows\/learn\.yml\/dispatches$/);
+  const ref = JSON.parse(d.body.inputs.ref);
+  assert.equal(ref.url, "https://vm.tiktok.com/ZMabc123/");
+  assert.equal(d.body.inputs.report_url, "https://w.example/report");
+  assert.match(calls.find((c) => c.url.includes("/sendMessage")).body.text, /образец/);
+  await say({ video: { file_id: "F1", file_size: 1000 } });
+  const ref2 = JSON.parse(calls.filter((c) => c.url.includes("/dispatches")).pop().body.inputs.ref);
+  assert.equal(ref2.file_id, "F1");
+  calls.length = 0;
+  await say({ video: { file_id: "F2", file_size: 30 * 1024 * 1024 } });
+  assert.ok(!calls.some((c) => c.url.includes("/dispatches")), "больше 20 МБ бот скачать не может");
+  // повтор той же ссылки
+  assert.equal((await api("learn", { url: "https://vm.tiktok.com/ZMabc123/" })).status, 400);
+  assert.equal((await api("learn", { url: "https://example.com/x" })).status, 400);
+
+  // Actions прислали ролик → ИИ разобрал
+  const secret = await sha256hex(`report:${BOT}`);
+  assert.equal((await worker.fetch(new Request(`https://w.example/ref?id=${ref.id}`, { method: "POST", body: new Uint8Array(10) }), env, {})).status, 403);
+  const prev = globalThis.fetch;
+  let answer = { layout: "split", cam_share: 0.38, length: 22, hook: "HE DIDN'T EXPECT THIS 💀", hook_case: "upper", plate: "white", text_color: "black",
+    outline: "none", position: "middle", title_y: 0.4, subtitles: true, notes: "старт сразу с действия", summary: "Реакция стримера на проигрыш" };
+  const gen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes("googleapis")) return prev(url, init);
+    if (u.includes("/upload/v1beta/files")) return new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/up/1" } });
+    if (u.endsWith("/up/1")) return Response.json({ file: { name: "files/f1", uri: "https://gf/f1", state: "ACTIVE" } });
+    if (u.includes(":generateContent")) {
+      gen.push(JSON.parse(init.body));
+      const isIdea = JSON.stringify(gen.at(-1)).includes("Tasks:");
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(isIdea ? { start: 1, end: 20, titles: ["X"], format: "split", pos: "top", what: "w", why: "y" } : answer) }] } }] });
+    }
+    return new Response("{}");
+  };
+  try {
+    calls.length = 0;
+    const r = await (await worker.fetch(new Request(`https://w.example/ref?id=${ref.id}`, {
+      method: "POST", headers: { "X-Report-Secret": secret }, body: new Uint8Array(100) }), env, {})).json();
+    assert.equal(r.ok, true);
+    assert.equal(r.a.layout, "split");
+    assert.match(calls.find((c) => c.url.includes("/sendMessage")).body.text, /Реакция стримера/);
+    // ошибка скачивания второго
+    await worker.fetch(new Request(`https://w.example/ref?id=${ref2.id}&error=${encodeURIComponent("не скачалось")}`, {
+      method: "POST", headers: { "X-Report-Secret": secret }, body: "" }), env, {});
+    let L = (await api("learn", {})).data;
+    assert.deepEqual(L.refs.map((x) => x.status), ["error", "ok"]);
+    assert.equal(L.taste.n, 1);
+    assert.equal(L.taste.layout, "split");
+    assert.equal(L.taste.upper, true);
+    assert.equal(L.taste.cam_share, 0.38);
+    assert.equal((await api("state")).data.taste.n, 1);
+    L = (await api("learn", { rules: "  клип 15–25 с,\n начинать с действия " })).data;
+    assert.equal(L.rules, "клип 15–25 с, начинать с действия");
+
+    // идея ИИ учитывает образцы и правила
+    await worker.fetch(new Request("https://w.example/clip", {
+      method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+        id: "job88801", login: "tarik", video_id: "5", vod: true, win: [0, 60], sel: [10, 40] }) }), env, {});
+    await api("ai", { id: "job88801" });
+    const prompt = gen.at(-1).contents[0].parts.at(-1).text;
+    assert.match(prompt, /1 reference short/);
+    assert.match(prompt, /HE DIDN'T EXPECT THIS/);
+    assert.match(prompt, /ALL CAPS/);
+    assert.match(prompt, /начинать с действия/);
+    // удалить образец
+    L = (await api("learn", { remove: ref.id })).data;
+    assert.equal(L.taste, null);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
