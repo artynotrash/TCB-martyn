@@ -206,6 +206,8 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal((await api("build", { id: "zzz999", start: 120, end: 130 })).status, 404);
   const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 5,
     text: "  Чат   не поверил  ", style: { bg: "black", opacity: 70, weight: 900, outline: 2, pos: "bottom", color: "pink" } });
+  const shaped = (await import("../src/index.js")).cleanStyle({ px: 9, py: "0.5", rad: -1, lh: "x" });
+  assert.deepEqual([shaped.px, shaped.py, shaped.rad, shaped.lh], [3, 0.5, 0, 1.22]);
   assert.equal(b.status, 200);
   assert.equal(b.data.job.mode, "build");
   assert.equal(b.data.job.clip, "job12301");
@@ -213,7 +215,8 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal(s.mode, "build");
   assert.equal(s.ui_lang, "ru");
   assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5,
-    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom", y: null },
+    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom", y: null,
+      px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 },
     display: "Lacy", msg: 55 });
 
   // готовый клип отмечается в записи

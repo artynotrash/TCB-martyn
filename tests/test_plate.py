@@ -35,7 +35,8 @@ def test_long_text_fits_two_lines():
 
 def test_style_is_cleaned():
     s = clean_style({"bg": "pink", "opacity": "300", "weight": "720", "outline": 9, "pos": "left", "color": "x"})
-    assert s == {"bg": "white", "opacity": 100, "color": "black", "weight": 800, "outline": 2, "pos": "top", "y": None}
+    assert s == {"bg": "white", "opacity": 100, "color": "black", "weight": 800, "outline": 2, "pos": "top", "y": None,
+                 "px": 0.6, "py": 0.34, "rad": 0.38, "lh": 1.22}
     assert contrast((255, 255, 255)) == (0, 0, 0) and contrast((17, 17, 17)) == (255, 255, 255)
 
 
@@ -52,3 +53,31 @@ def test_zero_opacity_keeps_text(tmp_path):
     assert box is not None  # текст есть
     alphas = [a for *_, a in img.crop(box).getdata()]
     assert max(alphas) == 255 and min(alphas) == 0  # текст непрозрачный, вокруг прозрачно
+
+
+def _box(p):
+    """Рамка непрозрачной части плашки: (ширина, высота)."""
+    a = Image.open(p).getchannel("A")
+    l, t, r, b = a.getbbox()
+    return r - l, b - t
+
+
+def test_plate_shape_width_height_lines(tmp_path):
+    base = {"bg": "black", "opacity": 100}
+    w0, h0 = _box(render_plate("Чат не поверил своим глазам вообще", base, 1080, 1920, tmp_path / "a.png"))
+    w1, h1 = _box(render_plate("Чат не поверил своим глазам вообще", {**base, "px": 1.6, "py": 0.9}, 1080, 1920, tmp_path / "b.png"))
+    assert w1 > w0 + 50 and h1 > h0 + 40
+    w2, h2 = _box(render_plate("Чат не поверил своим глазам вообще", {**base, "lh": 2.0}, 1080, 1920, tmp_path / "c.png"))
+    assert h2 > h0 + 40 and abs(w2 - w0) <= 2  # интервал только между строками
+    w3, _ = _box(render_plate("Чат", {**base, "px": 3.0}, 400, 300, tmp_path / "d.png"))
+    assert w3 <= 400  # длинная плашка не вылезает за кадр
+
+
+def test_plate_corner_radius(tmp_path):
+    base = {"bg": "white", "opacity": 100}
+    sq = Image.open(render_plate("Угол", {**base, "rad": 0}, 1080, 1920, tmp_path / "s.png")).getchannel("A")
+    rd = Image.open(render_plate("Угол", {**base, "rad": 1}, 1080, 1920, tmp_path / "r.png")).getchannel("A")
+    l, t, _, _ = sq.getbbox()
+    assert sq.getpixel((l, t)) == 255  # прямой угол залит
+    l, t, _, _ = rd.getbbox()
+    assert rd.getpixel((l + 1, t + 1)) == 0  # круглый край — угол пустой

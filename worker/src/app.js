@@ -229,7 +229,7 @@ var TX = {
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
     styleTitle: "Стиль плашки", presets: "Готовые", pClassic: "Классика", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
-    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
     errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
   },
@@ -274,7 +274,7 @@ var TX = {
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
     styleTitle: "Plate style", presets: "Presets", pClassic: "Classic", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
-    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
     errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
   }
@@ -636,7 +636,10 @@ var PRESETS = [
   ["pYellow", { bg: "yellow", opacity: 100, color: "black", weight: 900, outline: 0 }]
 ];
 var POS_Y = { top: 0.16, middle: 0.5, bottom: 0.8 };
-var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0, pos: "top", y: 0.16 };
+// форма плашки (как в plate.py): [меньше, больше, по умолчанию] — поля по бокам и сверху-снизу, закругление, межстрочный
+var SHAPE = { px: [0.2, 3, 0.6], py: [0.05, 1.5, 0.34], rad: [0, 1, 0.38], lh: [0.8, 2.2, 1.22] };
+var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0, pos: "top", y: 0.16, px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 };
+function shapeOf(st, k) { var v = st[k]; return v == null || isNaN(v) ? SHAPE[k][2] : v; }
 
 function loadJSON(key, def) {
   try { var v = JSON.parse(localStorage.getItem(key) || "null"); return v || def; } catch (e) { return def; }
@@ -717,8 +720,13 @@ function plateHtml(text, st, w, hgt, sample) {
   var y = (st.y != null ? st.y : POS_Y[st.pos] || 0.16) * 100;
   var bg = st.bg === "none" ? "transparent" : "rgba(" + PLATE[st.bg] + "," + (st.opacity / 100) + ")";
   var stroke = [0, size * 0.06, size * 0.12][st.outline] || 0;
+  measureCtx.font = st.weight + " " + size.toFixed(2) + "px Montserrat";
+  var tw = Math.max.apply(null, fit.lines.map(function (l) { return measureCtx.measureText(l).width; }));
+  var lh = shapeOf(st, "lh"), padY = size * shapeOf(st, "py");
+  var padX = Math.max(0, Math.min(size * shapeOf(st, "px"), (w * 0.98 - tw) / 2));
+  var bw = tw + 2 * padX, bh = size * lh * fit.lines.length + 2 * padY;
   return '<div class="plw" style="top:' + y.toFixed(1) + '%"><span class="pl" style="font-size:' + size.toFixed(1) +
-    "px;font-weight:" + st.weight + ";padding:" + (size * 0.34).toFixed(1) + "px " + (size * 0.6).toFixed(1) + "px;border-radius:" + (size * 0.36).toFixed(1) +
+    "px;line-height:" + lh + ";font-weight:" + st.weight + ";padding:" + padY.toFixed(1) + "px " + padX.toFixed(1) + "px;border-radius:" + (shapeOf(st, "rad") * Math.min(bw, bh) / 2).toFixed(1) +
     "px;background:" + bg + ";color:rgb(" + PLATE[st.color] + ");text-shadow:" + strokeShadow(stroke, contrastRgb(st.color)) + '">' + fit.lines.map(esc).join("<br>") + "</span></div>";
 }
 
@@ -1011,7 +1019,22 @@ function styleSheet() {
     opt(t("outline"), seg("outline", [[0, t("o0")], [1, t("o1")], [2, t("o2")]])) +
     opt(t("position") + ' · <b id="posv">' + Math.round(st.y * 100) + "%</b>", seg("pos", [["top", t("pTop")], ["middle", t("pMid")], ["bottom", t("pBot")]]) +
       '<input id="posy" type="range" min="5" max="95" step="1" value="' + Math.round(st.y * 100) + '" style="--p:' + ((st.y * 100 - 5) / 90 * 100).toFixed(0) + '%">') +
+    '<div style="display:flex;flex-direction:column;gap:12px"><div class="row" style="justify-content:space-between"><span class="lbl">' + t("shape") + "</span>" +
+      '<button class="chip sm" data-act="shape-reset">' + t("reset") + "</button></div>" +
+      shapeRow("px", t("shW")) + shapeRow("py", t("shH")) + shapeRow("rad", t("shR")) + shapeRow("lh", t("shL")) + "</div>" +
     '<button class="btn pri" style="height:50px;border-radius:16px" data-act="close">' + t("done") + "</button></div>";
+}
+// ползунок формы плашки: длина и высота — в % от обычной, закругление — 0–100 %, интервал — множитель
+function shapeLabel(k, v) {
+  if (k === "rad") return Math.round(v * 100) + "%";
+  if (k === "lh") return "×" + v.toFixed(2);
+  return Math.round(v / SHAPE[k][2] * 100) + "%";
+}
+function shapePct(k, v) { return ((v - SHAPE[k][0]) / (SHAPE[k][1] - SHAPE[k][0]) * 100).toFixed(1); }
+function shapeRow(k, label) {
+  var v = shapeOf(S.ed.style, k), p = shapePct(k, v);
+  return '<div class="row" style="gap:10px"><span class="lbl" style="min-width:118px">' + label + ' <b id="shv-' + k + '">' + shapeLabel(k, v) + "</b></span>" +
+    '<input id="sh-' + k + '" data-shape="' + k + '" type="range" min="0" max="100" step="0.5" value="' + p + '" style="flex:1;--p:' + p + '%"></div>';
 }
 function viewSheet() {
   if (!S.sheet) return "";
@@ -1235,6 +1258,15 @@ root.addEventListener("input", function (e) {
   }, 350);
 });
 layer.addEventListener("input", function (e) {
+  var k = e.target.dataset && e.target.dataset.shape;
+  if (k && S.ed) {
+    var r = SHAPE[k], v = r[0] + (r[1] - r[0]) * Number(e.target.value) / 100;
+    S.ed.style[k] = Math.round(v * 1000) / 1000;
+    e.target.style.setProperty("--p", e.target.value + "%");
+    document.getElementById("shv-" + k).textContent = shapeLabel(k, S.ed.style[k]);
+    refreshPreview(); saveEd();
+    return;
+  }
   if (e.target.id === "posy" && S.ed) {
     S.ed.style.y = Number(e.target.value) / 100;
     S.ed.style.pos = Math.abs(S.ed.style.y - 0.5) < 0.04 ? "middle" : S.ed.style.y < 0.5 ? "top" : "bottom";
@@ -1362,6 +1394,10 @@ function onClick(e) {
       var f = el.dataset.f, val = el.dataset.v;
       ed.style[f] = f === "weight" || f === "outline" ? Number(val) : val;
       if (f === "pos") ed.style.y = POS_Y[val];
+      haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
+    }
+    if (act === "shape-reset") {
+      Object.keys(SHAPE).forEach(function (k) { ed.style[k] = SHAPE[k][2]; });
       haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
     }
     if (act === "preset") {
