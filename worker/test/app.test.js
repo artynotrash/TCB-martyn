@@ -198,10 +198,10 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal(status, 404);
   globalThis.fetch = base;
 
-  // сборка: границы только внутри фрагмента, запись нужна
+  // сборка: границы внутри фрагмента ± минута из записи, запись нужна
   calls.length = 0;
   assert.equal((await api("build", { id: "job12302", start: 0, end: 10 })).status, 400, "нет записи");
-  assert.equal((await api("build", { id: "job12301", start: 90, end: 120 })).status, 400, "вне фрагмента");
+  assert.equal((await api("build", { id: "job12301", start: 30, end: 120 })).status, 400, "дальше минуты от фрагмента");
   assert.equal((await api("build", { id: "job12301", start: 120, end: 121 })).status, 400, "короче 3 с");
   assert.equal((await api("build", { id: "zzz999", start: 120, end: 130 })).status, 404);
   const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 5,
@@ -498,6 +498,32 @@ test("learning: TikTok link or video → Actions → AI studies it → taste goe
     // удалить образец
     L = (await api("learn", { remove: ref.id })).data;
     assert.equal(L.taste, null);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test("AI keeps the whole story: cut off at the edges → clip goes beyond the fragment from the recording", async () => {
+  const { env, api } = setup();
+  env.GEMINI_API_KEY = "gk";
+  const secret = await sha256hex(`report:${BOT}`);
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job99901", login: "lacy", video_id: "1", vod: true, win: [1000, 1090], sel: [1030, 1060] }) }), env, {});
+  const prev = globalThis.fetch;
+  let gen = null;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes(":generateContent")) return prev(url, init);
+    gen = JSON.parse(init.body);
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ start: 1, end: 89.5, titles: ["t"], format: "crop", pos: "top",
+      what: "w", why: "y", cut_before: true, cut_after: true }) }] } }] });
+  };
+  try {
+    const a = (await api("ai", { id: "job99901" })).data.ai;
+    assert.deepEqual([a.start, a.end], [940, 1150], "по минуте из записи в каждую сторону");
+    assert.match(gen.contents[0].parts.at(-1).text, /decided ONLY by the content/);
+    assert.equal((await api("build", { id: "job99901", start: 940, end: 1150, format: "crop" })).status, 200);
+    assert.equal((await api("build", { id: "job99901", start: 900, end: 1000, format: "crop" })).status, 400);
   } finally {
     globalThis.fetch = prev;
   }

@@ -404,10 +404,10 @@ def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, 
                         workdir: Path, progress: Progress = NO_PROGRESS, step: int = 1,
                         sink=None, settings: dict | None = None) -> int:
     """Режет клипы зрителей из записи стрима (а если её нет — из файла клипа) и шлёт в Telegram.
-    Сам клип присылается как есть; в редакторе можно расширить его до ±15 с из записи."""
+    Сам клип присылается как есть; в редакторе можно расширить его до ±30 с из записи."""
     settings = settings or {}
     tr = Tr(settings.get("ui_lang"))
-    pad = 15.0
+    pad = 30.0
     sent = 0
     vod_urls: dict[str, str | None] = {}
     for idx, m in enumerate(moments, 1):
