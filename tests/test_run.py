@@ -104,8 +104,8 @@ def _fake_vod(monkeypatch, n_candidates=12):
     monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, *a, **k: renders.append(layout) or srcs.append(src))
     monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080})
     monkeypatch.setattr(run, "vod_stream_url", lambda vid, fmt=None: "https://hls720" if fmt and "720" in fmt else "https://hls")
-    monkeypatch.setattr(run, "sample_people", lambda *a: [])
-    monkeypatch.setattr(run, "plan_crop", lambda *a: None)
+    monkeypatch.setattr(run, "sample_people", lambda *a, **k: [])
+    monkeypatch.setattr(run, "plan_crop", lambda *a, **k: None)
     monkeypatch.setattr(run, "clip_media", lambda raw, dur, moment, w, h, cfg, wd, name: (
         {"track": [[0.0, 0.5]]}, {"v": Path(f"{name}.mp4"), "p": None}))
     stream = SimpleNamespace(started=datetime(2026, 12, 10, tzinfo=timezone.utc), title="t", vod_url="https://v", video_id="v1")

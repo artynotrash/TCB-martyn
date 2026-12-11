@@ -565,8 +565,9 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
         if b["frame"] == "auto":
             progress.step(1, detail=tr("build_frame_people"))
             try:
-                samples = sample_people(vod_url, b["start"], dur, info["width"], info["height"])
-                plan = plan_crop(samples, info["width"], info["height"], config.get("framing", {}))
+                cuts: list[float] = []
+                samples = sample_people(vod_url, b["start"], dur, info["width"], info["height"], cuts_out=cuts)
+                plan = plan_crop(samples, info["width"], info["height"], config.get("framing", {}), cuts=cuts)
             except Exception:  # noqa: BLE001 — без детектора рамка по центру
                 traceback.print_exc()
         else:
