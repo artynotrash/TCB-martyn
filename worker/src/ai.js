@@ -5,7 +5,12 @@
 
 const API = "https://generativelanguage.googleapis.com";
 // «последний flash» — Google сам переводит на свежую модель; если псевдонима нет — обычная 2.5 flash
-const MODELS = ["gemini-flash-latest", "gemini-2.5-flash"];
+// если первая перегружена (Google: «high demand») — пробуем следующую
+const MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+// перегрузка у Google обычно на секунды–минуты: повторяем с паузой
+const BUSY_RETRIES = [3000, 8000];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const _timing = { sleep };
 const LANG_NAMES = { en: "English", ru: "Russian", es: "Spanish", de: "German", fr: "French", pt: "Portuguese" };
 
 export const AI_SCHEMA = {
@@ -18,8 +23,10 @@ export const AI_SCHEMA = {
     pos: { type: "STRING", enum: ["top", "middle", "bottom"] },
     what: { type: "STRING", description: "what happens, one sentence" },
     why: { type: "STRING", description: "why this cut works, one short sentence" },
+    cut_before: { type: "BOOLEAN", description: "true if the story clearly started before this video begins (setup or sentence cut off at the very start)" },
+    cut_after: { type: "BOOLEAN", description: "true if the story clearly goes on after this video ends (payoff, reaction or sentence cut off at the very end)" },
   },
-  required: ["start", "end", "titles", "format", "pos", "what", "why"],
+  required: ["start", "end", "titles", "format", "pos", "what", "why", "cut_before", "cut_after"],
 };
 
 export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = "" }) {
@@ -42,7 +49,9 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = 
     "",
     "Tasks:",
     "1. Pick the single best self-contained moment for a vertical short: start right before the setup, end right after the payoff or reaction.",
-    "   Never cut in the middle of a sentence. Length 8–45 s is ideal, 3–60 s allowed. If the whole fragment is good, use most of it.",
+    "   The length is decided ONLY by the content: keep the whole story with its context, even if it takes 90 s or more.",
+    "   Never shorten it to hit a target length and never cut in the middle of a sentence; trim only dead air and parts unrelated to the story.",
+    "   If the whole fragment is one story, use all of it. If the story is cut off at the very start or end of this video, set cut_before / cut_after.",
     `2. Write 3 different on-screen hook titles in ${tl}: max 55 characters, no hashtags, no quotes around them, at most one emoji,`,
     "   make people curious without spoiling the ending, sound like a real clip channel (not clickbait spam). Best one first.",
     "3. format: 'split' if the streamer's webcam is a small overlay on top of a game / desktop / browser (webcam goes on top,",
@@ -73,6 +82,8 @@ export function cleanIdea(raw, duration) {
     pos: ["top", "middle", "bottom"].includes(r.pos) ? r.pos : "top",
     what: String(r.what || "").slice(0, 300),
     why: String(r.why || "").slice(0, 200),
+    cut_before: !!r.cut_before,
+    cut_after: !!r.cut_after,
   };
 }
 
@@ -114,21 +125,31 @@ async function generate(env, parts, config = IDEA_CONFIG) {
   const body = JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: config });
   let last = "";
   const models = env.GEMINI_MODEL ? [env.GEMINI_MODEL, ...MODELS] : MODELS;
+  let busy = null;
   for (const m of models) {
-    const r = await fetch(`${API}/v1beta/models/${m}:generateContent`, {
-      method: "POST", headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" }, body,
-    });
-    if (r.status === 404) { last = `${m}: 404`; continue; }
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const msg = (d.error && d.error.message) || `HTTP ${r.status}`;
-      const e = new Error(msg);
-      e.status = r.status;
-      throw e;
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(`${API}/v1beta/models/${m}:generateContent`, {
+        method: "POST", headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" }, body,
+      });
+      if (r.status === 404) { last = `${m}: 404`; break; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        const msg = (d.error && d.error.message) || `HTTP ${r.status}`;
+        const e = new Error(msg);
+        e.status = r.status;
+        // модель перегружена / сбой у Google — подождать и повторить, потом взять другую модель
+        if (r.status >= 500 || (r.status === 429 && /demand|overload|unavailable/i.test(msg))) {
+          busy = e;
+          if (attempt < BUSY_RETRIES.length) { await _timing.sleep(BUSY_RETRIES[attempt]); continue; }
+          break;
+        }
+        throw e;
+      }
+      const text = (((d.candidates || [])[0] || {}).content || { parts: [] }).parts.map((p) => p.text || "").join("");
+      return { json: JSON.parse(text), model: m };
     }
-    const text = (((d.candidates || [])[0] || {}).content || { parts: [] }).parts.map((p) => p.text || "").join("");
-    return { json: JSON.parse(text), model: m };
   }
+  if (busy) { busy.busy = true; throw busy; }
   throw new Error(`no model: ${last}`);
 }
 
@@ -307,7 +328,6 @@ export function tasteText(taste, rules) {
     out.push(`The owner taught you with ${taste.n} reference short(s) they like. Make this clip match their style:`);
     out.push(`- layouts in the references: ${Object.entries(taste.layouts).map(([k, v]) => `${k} ×${v}`).join(", ")}` +
       (taste.layout === "split" ? " → prefer 'split' whenever the streamer has a webcam overlay" : ""));
-    if (taste.length) out.push(`- typical length ~${taste.length} s (references ${taste.min}–${taste.max} s); cut to a similar length`);
     if (taste.hooks.length) {
       out.push(`- hook titles they like (copy the tone, length, wording style${taste.upper ? ", ALL CAPS" : ""} and emoji use, not the words):`);
       for (const h of taste.hooks) out.push(`  • ${h}`);

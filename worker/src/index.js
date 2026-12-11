@@ -45,6 +45,8 @@ const RESERVED = new Set([
 const LOGIN_RE = /^[a-z0-9_]{3,25}$/;
 const WORKFLOW_FILE = "process.yml";
 const LEARN_FILE = "learn.yml";
+// насколько клип можно продлить за края сырого фрагмента (из записи стрима)
+const EXTEND_SEC = 60;
 // ссылки на ролики-образцы (не Twitch): TikTok, YouTube Shorts / видео, Instagram Reels и прочее, что умеет yt-dlp
 const REF_URL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:tiktok\.com|youtube\.com|youtu\.be|instagram\.com|x\.com|twitter\.com|vk\.com|vkvideo\.ru|kick\.com)\/\S+/i;
 const REF_MAX = 40;
@@ -438,13 +440,16 @@ export async function startLearn(env, origin, src) {
   const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const refs = await loadRefs(env);
   if (src.url && refs.some((r) => r.url === src.url && r.status !== "error")) throw new Error(tr(await getLang(env))("ref_dup"));
+  // повтор неудачного: старая запись уходит, новая встаёт наверх
+  const old = refs.findIndex((r) => r.status === "error" && ((src.url && r.url === src.url) || (src.file_id && r.file_id === src.file_id)));
+  if (old >= 0) refs.splice(old, 1);
   const resp = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${LEARN_FILE}/dispatches`, {
     method: "POST",
     headers: { ...ghHeaders(env), "content-type": "application/json" },
     body: JSON.stringify({ ref: env.GITHUB_REF || "main", inputs: { ref: JSON.stringify({ id, ...src }), report_url: `${origin}/report` } }),
   });
   if (resp.status !== 204) throw new Error(`GitHub ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
-  refs.unshift({ id, url: src.url || "", kind: src.url ? "link" : "video", at: Date.now(), status: "wait" });
+  refs.unshift({ id, url: src.url || "", file_id: src.file_id || "", kind: src.url ? "link" : "video", at: Date.now(), status: "wait" });
   await env.STATE.put("refs", JSON.stringify(refs.slice(0, REF_MAX)));
   return { id, count: refs.filter((r) => r.status === "ok").length };
 }
@@ -476,7 +481,7 @@ async function handleRef(request, env, url) {
   try {
     a = await aiRef(env, body, lang);
   } catch (e) {
-    const msg = String((e && e.message) || e).slice(0, 200);
+    const msg = aiError(e, t);
     await finish({ status: "error", error: msg });
     await send(env, env.TELEGRAM_OWNER_ID, `${t("ref_fail")}: ${escapeHtml(msg)}`);
     return Response.json({ ok: false, error: msg });
@@ -487,6 +492,13 @@ async function handleRef(request, env, url) {
     reply_markup: { inline_keyboard: [[{ text: t("open_app"), web_app: { url: `${(env.WORKER_URL || url.origin).replace(/\/$/, "")}/app` } }]] },
   });
   return Response.json({ ok: true, a });
+}
+
+// ошибка Gemini → понятный текст
+function aiError(e, t) {
+  if (e && e.busy) return t("api_ai_busy");
+  if (e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""))) return t("api_ai_limit");
+  return `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}`;
 }
 
 function refLine(a, t) {
@@ -1224,13 +1236,15 @@ async function handleApi(request, env, url) {
         idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang, taste: await tasteFor(env) });
       } catch (e) {
         console.error("ai", e && e.message);
-        const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
-        return { error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}` };
+        return { error: aiError(e, t) };
       }
       // время из ИИ (от начала превью) → время записи стрима
       const ai = {
         ...idea, start: Math.round((c.win[0] + off + idea.start) * 100) / 100, end: Math.round((c.win[0] + off + idea.end) * 100) / 100, at: Date.now(),
       };
+      // история не влезла во фрагмент — берём из записи стрима больше (в превью этого куска нет, в готовом видео будет)
+      if (c.vod && idea.cut_before && idea.start < 3) ai.start = Math.round(Math.max(0, c.win[0] - EXTEND_SEC) * 100) / 100;
+      if (c.vod && idea.cut_after && idea.end > duration - 3) ai.end = Math.round((c.win[1] + EXTEND_SEC) * 100) / 100;
       const fresh = await loadClips(env);
       const i = fresh.findIndex((x) => x.id === c.id);
       if (i >= 0) {
@@ -1245,6 +1259,11 @@ async function handleApi(request, env, url) {
   if (path === "learn") {
     if (request.method === "POST") {
       if (typeof body.rules === "string") await env.STATE.put("rules", body.rules.replace(/\s+/g, " ").trim().slice(0, 600));
+      if (body.retry) {
+        const r = (await loadRefs(env)).find((x) => x.id === String(body.retry));
+        if (!r || (!r.url && !r.file_id)) return json({ error: t("ref_fail") }, 400);
+        try { await startLearn(env, origin, r.url ? { url: r.url } : { file_id: r.file_id }); } catch (e) { return json({ error: e.message }, 400); }
+      }
       if (body.remove) await env.STATE.put("refs", JSON.stringify((await loadRefs(env)).filter((r) => r.id !== String(body.remove))));
       if (body.url) {
         const u = (String(body.url).match(REF_URL_RE) || [])[0];
@@ -1280,8 +1299,7 @@ async function handleApi(request, env, url) {
         cam = await aiCam(env, jpeg);
       } catch (e) {
         console.error("cam", e && e.message);
-        const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
-        return { error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}` };
+        return { error: aiError(e, t) };
       }
       const fresh = await loadClips(env);
       const i = fresh.findIndex((x) => x.id === c.id);
@@ -1301,7 +1319,7 @@ async function handleApi(request, env, url) {
     if (!c.vod || !c.video_id) return json({ error: t("api_no_vod") }, 400);
     const r2 = (v) => Math.round(Number(v) * 100) / 100;
     const start = r2(body.start), end = r2(body.end);
-    if (!(start >= c.win[0] - 0.05 && end <= c.win[1] + 0.05 && end - start >= 3 && end - start <= 180)) {
+    if (!(start >= 0 && start >= c.win[0] - EXTEND_SEC - 0.05 && end <= c.win[1] + EXTEND_SEC + 0.05 && end - start >= 3 && end - start <= 240)) {
       return json({ error: t("api_bad_range") }, 400);
     }
     const frame = body.frame === "auto" ? "auto" : Math.max(0, Math.min(1, num(body.frame ?? 0.5)));

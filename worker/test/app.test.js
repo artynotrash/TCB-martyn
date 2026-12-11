@@ -198,10 +198,10 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal(status, 404);
   globalThis.fetch = base;
 
-  // сборка: границы только внутри фрагмента, запись нужна
+  // сборка: границы внутри фрагмента ± минута из записи, запись нужна
   calls.length = 0;
   assert.equal((await api("build", { id: "job12302", start: 0, end: 10 })).status, 400, "нет записи");
-  assert.equal((await api("build", { id: "job12301", start: 90, end: 120 })).status, 400, "вне фрагмента");
+  assert.equal((await api("build", { id: "job12301", start: 30, end: 120 })).status, 400, "дальше минуты от фрагмента");
   assert.equal((await api("build", { id: "job12301", start: 120, end: 121 })).status, 400, "короче 3 с");
   assert.equal((await api("build", { id: "zzz999", start: 120, end: 130 })).status, 404);
   const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 5,
@@ -500,5 +500,79 @@ test("learning: TikTok link or video → Actions → AI studies it → taste goe
     assert.equal(L.taste, null);
   } finally {
     globalThis.fetch = prev;
+  }
+});
+
+test("AI keeps the whole story: cut off at the edges → clip goes beyond the fragment from the recording", async () => {
+  const { env, api } = setup();
+  env.GEMINI_API_KEY = "gk";
+  const secret = await sha256hex(`report:${BOT}`);
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job99901", login: "lacy", video_id: "1", vod: true, win: [1000, 1090], sel: [1030, 1060] }) }), env, {});
+  const prev = globalThis.fetch;
+  let gen = null;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes(":generateContent")) return prev(url, init);
+    gen = JSON.parse(init.body);
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ start: 1, end: 89.5, titles: ["t"], format: "crop", pos: "top",
+      what: "w", why: "y", cut_before: true, cut_after: true }) }] } }] });
+  };
+  try {
+    const a = (await api("ai", { id: "job99901" })).data.ai;
+    assert.deepEqual([a.start, a.end], [940, 1150], "по минуте из записи в каждую сторону");
+    assert.match(gen.contents[0].parts.at(-1).text, /decided ONLY by the content/);
+    assert.equal((await api("build", { id: "job99901", start: 940, end: 1150, format: "crop" })).status, 200);
+    assert.equal((await api("build", { id: "job99901", start: 900, end: 1000, format: "crop" })).status, 400);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test("Gemini overloaded: waits and retries, then takes another model; failed reference can be retried", async () => {
+  const ai = await import("../src/ai.js");
+  const realSleep = ai._timing.sleep;
+  ai._timing.sleep = async () => {};
+  const { env, api, calls } = setup();
+  env.GEMINI_API_KEY = "gk";
+  const prev = globalThis.fetch, hits = [];
+  let mode = "busy-then-ok";
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes(":generateContent")) return prev(url, init);
+    hits.push(u.match(/models\/([^:]+)/)[1]);
+    const busy = Response.json({ error: { message: "This model is currently experiencing high demand." } }, { status: 503 });
+    if (mode === "all-busy" || u.includes("gemini-flash-latest")) return busy;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: false }) }] } }] });
+  };
+  try {
+    assert.equal(await ai.aiCam(env, new Uint8Array([1])), null);
+    assert.deepEqual(hits, ["gemini-flash-latest", "gemini-flash-latest", "gemini-flash-latest", "gemini-2.5-flash"]);
+    mode = "all-busy";
+    await assert.rejects(ai.aiCam(env, new Uint8Array([1])), (e) => e.busy === true);
+
+    // образец упал из-за перегрузки → понятный текст и «Повторить»
+    const secret = await sha256hex(`report:${BOT}`);
+    await api("learn", { url: "https://vm.tiktok.com/ZGd44R1G7/" });
+    const id = (await api("learn", {})).data.refs[0].id;
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.includes("/upload/v1beta/files")) return new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/up/1" } });
+      if (u.endsWith("/up/1")) return Response.json({ file: { name: "files/f1", uri: "u", state: "ACTIVE" } });
+      if (u.includes(":generateContent")) return Response.json({ error: { message: "high demand" } }, { status: 503 });
+      return prev(url, init);
+    };
+    await worker.fetch(new Request(`https://w.example/ref?id=${id}`, { method: "POST", headers: { "X-Report-Secret": secret }, body: new Uint8Array(10) }), env, {});
+    let L = (await api("learn", {})).data;
+    assert.equal(L.refs[0].status, "error");
+    assert.match(L.refs[0].error, /Google/);
+    calls.length = 0;
+    L = (await api("learn", { retry: id })).data;
+    assert.equal(L.refs.length, 1, "старая неудачная запись заменена новой");
+    assert.equal(L.refs[0].status, "wait");
+    assert.equal(JSON.parse(calls.find((c) => c.url.includes("learn.yml")).body.inputs.ref).url, "https://vm.tiktok.com/ZGd44R1G7/");
+  } finally {
+    globalThis.fetch = prev;
+    ai._timing.sleep = realSleep;
   }
 });
