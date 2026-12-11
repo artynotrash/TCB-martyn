@@ -204,7 +204,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal((await api("build", { id: "job12301", start: 90, end: 120 })).status, 400, "вне фрагмента");
   assert.equal((await api("build", { id: "job12301", start: 120, end: 121 })).status, 400, "короче 3 с");
   assert.equal((await api("build", { id: "zzz999", start: 120, end: 130 })).status, 404);
-  const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3,
+  const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 5,
     text: "  Чат   не поверил  ", style: { bg: "black", opacity: 70, weight: 900, outline: 2, pos: "bottom", color: "pink" } });
   assert.equal(b.status, 200);
   assert.equal(b.data.job.mode, "build");
@@ -212,7 +212,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   const s = JSON.parse(calls.find((c) => c.url.includes("/dispatches")).body.inputs.settings);
   assert.equal(s.mode, "build");
   assert.equal(s.ui_lang, "ru");
-  assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3,
+  assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5,
     text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom", y: null },
     display: "Lacy", msg: 55 });
 

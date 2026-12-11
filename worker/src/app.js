@@ -125,8 +125,8 @@ h2{margin:0;font-size:17px;font-weight:600}
 .vp .media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .vp .media.ph{display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.25);background:linear-gradient(135deg,#2a1d45,#15101f)}
 .vp .blurbg{filter:blur(12px) brightness(.8);transform:scale(1.15)}
-.vp .strip{position:absolute;left:0;right:0;top:28.6%;height:42.8%;overflow:hidden}
-.vp .strip .media{left:-17.5%;width:135%}
+.vp .fg{position:absolute}
+.vp.drag{touch-action:none;cursor:grab}
 .vp .ov{position:absolute;inset:0;pointer-events:none}
 .vp .win{position:absolute;top:0;bottom:0;border:2px solid #b38cff;border-radius:6px;box-shadow:0 0 0 2000px rgba(5,4,8,.6),0 0 18px rgba(138,75,255,.6)}
 .playb{position:absolute;left:10px;bottom:10px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(11,10,15,.7);color:#fff;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
@@ -208,6 +208,7 @@ var TX = {
     editor: "Редактор", trimT: "Обрезка", start: "Начало", end: "Конец", earlier: "−1 с", later: "+1 с", sec: "с", reset: "Сбросить",
     moment: "найденный момент", format: "Формат", fWide: "16:9", fCrop: "9:16 рамка", fBlur: "9:16 размытие",
     fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие",
+    size: "Размер", shift: "Сдвиг", center: "По центру", dragHint: "двигайте пальцем, щипок — размер",
     frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
     text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
@@ -251,6 +252,7 @@ var TX = {
     editor: "Editor", trimT: "Trim", start: "Start", end: "End", earlier: "−1 s", later: "+1 s", sec: "s", reset: "Reset",
     moment: "found moment", format: "Format", fWide: "16:9", fCrop: "9:16 frame", fBlur: "9:16 blur",
     fWideS: "as streamed", fCropS: "frame", fBlurS: "blur",
+    size: "Size", shift: "Shift", center: "Center", dragHint: "drag to move, pinch to resize",
     frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
     text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
     build: "Build clip", building: "Building…", buildAgain: "Build again",
@@ -605,6 +607,8 @@ function openEditor(id) {
     style: Object.assign({}, DEFAULT_STYLE, loadJSON("plateStyle", {}))
   };
   if (S.ed.style.y == null) S.ed.style.y = POS_Y[S.ed.style.pos] || 0.16;
+  if (S.ed.zoom == null) S.ed.zoom = b.zoom || 1.35;
+  if (S.ed.bx == null) S.ed.bx = b.bx == null ? 0.5 : b.bx;
   S.edit = id; S.confirmClipDel = false; S.vt = null;
   render();
   window.scrollTo(0, 0);
@@ -714,14 +718,21 @@ function mediaHtml(c, ed, withVideo) {
   var still = img ? '<img class="media" src="' + esc(img) + '" alt="">' : '<span class="media ph">' + I.film + "</span>";
   var main = withVideo && c.mv ? '<video id="vid" class="media" playsinline webkit-playsinline preload="metadata" src="' + esc(c.mv) + '"' + (img ? ' poster="' + esc(img) + '"' : "") + "></video>" : still;
   if (ed.format !== "blur") return main;
-  return (img ? '<img class="media blurbg" src="' + esc(img) + '" alt="">' : "") + '<div class="strip">' + main + "</div>";
+  return (img ? '<img class="media blurbg" src="' + esc(img) + '" alt="">' : "") + '<div class="fg" style="' + fgStyle(c, ed) + '">' + main + "</div>";
+}
+// blur: картинка шириной zoom × ширина кадра; bx — сдвиг (0 — левый край, 1 — правый), как в render.py
+function fgStyle(c, ed) {
+  var z = ed.zoom || 1.35, bx = ed.bx == null ? 0.5 : ed.bx;
+  var hp = z * (9 / 16) / srcRatio(c) * 100, left = z > 1 ? -(z - 1) * bx * 100 : (1 - z) * bx * 100;
+  return "width:" + (z * 100).toFixed(2) + "%;height:" + hp.toFixed(2) + "%;left:" + left.toFixed(2) + "%;top:" + ((100 - hp) / 2).toFixed(2) + "%";
 }
 function stageHtml(c, ed, maxW, maxH, main) {
   var box = stageSize(c, ed, maxW, maxH);
   var vt = main ? curVt() : (c.sel[0] + c.sel[1]) / 2 - c.win[0] - (c.pv_off || 0);
-  return '<div class="vp" ' + (main ? 'id="vp" ' : "") + 'style="width:' + box.w.toFixed(0) + "px;height:" + box.h.toFixed(0) + 'px">' +
+  return '<div class="vp' + (main && ed.format === "blur" ? " drag" : "") + '" ' + (main ? 'id="vp" ' : "") + 'style="width:' + box.w.toFixed(0) + "px;height:" + box.h.toFixed(0) + 'px">' +
     mediaHtml(c, ed, main) + '<div class="ov" ' + (main ? 'id="ov"' : 'id="ovs"') + ">" + overlayHtml(c, ed, box, vt, !main) + "</div>" +
     (main && c.mv ? '<button class="playb" id="playb" aria-label="Play" data-act="play">' + I.play + "</button>" : "") +
+    (main && ed.format === "blur" ? '<span class="tag autotag" style="top:10px;bottom:auto;left:10px;right:10px;justify-content:center;text-align:center">' + t("dragHint") + "</span>" : "") +
     (main && ed.format === "crop" && ed.auto ? '<span class="tag autotag">' + I.person + "&nbsp;" + (c.track && c.track.length > 1 ? t("byPeopleLive") : t("byPeopleNote")) + "</span>" : "") +
     "</div>";
 }
@@ -756,6 +767,14 @@ function viewEditor() {
     h += '<div class="row" style="gap:10px"><span class="lbl">' + t("frame") + "</span>" +
       '<input id="frame" type="range" min="0" max="100" step="1" value="' + Math.round(ed.frame * 100) + '" style="flex:1;--p:' + Math.round(ed.frame * 100) + '%"' + (ed.auto ? " disabled" : "") + ">" +
       '<button class="chip' + (ed.auto ? " on" : "") + '" style="height:36px;display:flex;align-items:center;gap:6px;padding:0 12px" data-act="auto-frame">' + I.person + t("byPeople") + "</button></div>";
+  }
+  if (ed.format === "blur") {
+    var zp = Math.round(ed.zoom * 100), bp = Math.round(ed.bx * 100);
+    h += '<div class="row" style="gap:10px"><span class="lbl" style="min-width:74px">' + t("size") + ' <b id="zoomv">' + zp + "%</b></span>" +
+      '<input id="zoom" type="range" min="50" max="300" step="5" value="' + zp + '" style="flex:1;--p:' + ((zp - 50) / 250 * 100).toFixed(0) + '%"></div>' +
+      '<div class="row" style="gap:10px"><span class="lbl" style="min-width:74px">' + t("shift") + "</span>" +
+      '<input id="bx" type="range" min="0" max="100" step="1" value="' + bp + '" style="flex:1;--p:' + bp + '%">' +
+      '<button class="chip" style="height:36px;padding:0 12px" data-act="blur-reset">' + t("center") + "</button></div>";
   }
   h += "</section>";
   // текст
@@ -1070,7 +1089,7 @@ function startBuild() {
   S.pending.build = 1;
   saveEd();
   haptic();
-  api("build", { id: c.id, start: ed.start, end: ed.end, format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame,
+  api("build", { id: c.id, start: ed.start, end: ed.end, format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame, zoom: ed.zoom, bx: ed.bx,
     text: ed.text, style: ed.style }).then(function (d) {
     S.jobs = [d.job].concat(S.jobs);
     toast(t("buildStarted"));
@@ -1082,12 +1101,72 @@ function startBuild() {
 // События
 
 var searchTimer, searchSeq = 0;
+// blur: картинку двигают пальцем (влево-вправо) и меняют размер щипком
+function refreshFg() {
+  var c = clipById(S.edit);
+  if (!c || !S.ed) return;
+  var els = document.querySelectorAll(".vp .fg"), st = fgStyle(c, S.ed);
+  for (var i = 0; i < els.length; i++) els[i].setAttribute("style", st);
+  var z = document.getElementById("zoom"), b = document.getElementById("bx");
+  if (z) { z.value = Math.round(S.ed.zoom * 100); z.style.setProperty("--p", ((S.ed.zoom * 100 - 50) / 250 * 100).toFixed(0) + "%"); document.getElementById("zoomv").textContent = Math.round(S.ed.zoom * 100) + "%"; }
+  if (b) { b.value = Math.round(S.ed.bx * 100); b.style.setProperty("--p", Math.round(S.ed.bx * 100) + "%"); }
+}
+var touches = {}, gesture = null;
+function gestureStart() {
+  var ids = Object.keys(touches);
+  if (!ids.length) { gesture = null; return; }
+  var a = touches[ids[0]], b = touches[ids[1]];
+  gesture = { x: b ? (a.x + b.x) / 2 : a.x, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, zoom: S.ed.zoom, bx: S.ed.bx };
+}
+root.addEventListener("pointerdown", function (e) {
+  var vp = e.target.closest && e.target.closest("#vp.drag");
+  if (!vp || e.target.closest("button") || !S.ed || S.ed.format !== "blur") return;
+  touches[e.pointerId] = { x: e.clientX, y: e.clientY };
+  try { vp.setPointerCapture(e.pointerId); } catch (er) {}
+  gestureStart();
+});
+root.addEventListener("pointermove", function (e) {
+  if (!gesture || !touches[e.pointerId] || !S.ed) return;
+  touches[e.pointerId] = { x: e.clientX, y: e.clientY };
+  var vp = document.getElementById("vp");
+  if (!vp) return;
+  var ids = Object.keys(touches), a = touches[ids[0]], b = touches[ids[1]], W = vp.offsetWidth;
+  var x = b ? (a.x + b.x) / 2 : a.x;
+  var z = gesture.zoom;
+  if (b && gesture.d > 10) z = Math.max(0.5, Math.min(3, gesture.zoom * Math.hypot(a.x - b.x, a.y - b.y) / gesture.d));
+  S.ed.zoom = Math.round(z * 100) / 100;
+  var free = Math.abs(S.ed.zoom - 1) * W;  // на сколько пикселей картинка может ездить
+  var dx = x - gesture.x;
+  S.ed.bx = free < 1 ? 0.5 : Math.max(0, Math.min(1, gesture.bx + (S.ed.zoom > 1 ? -dx : dx) / free));
+  refreshFg();
+});
+function gestureEnd(e) {
+  if (!touches[e.pointerId]) return;
+  delete touches[e.pointerId];
+  gestureStart();
+  if (!gesture) saveEd();
+}
+root.addEventListener("pointerup", gestureEnd);
+root.addEventListener("pointercancel", gestureEnd);
+
 root.addEventListener("input", function (e) {
   var id = e.target.id;
   if (id === "ptext" && S.ed) {
     S.ed.text = e.target.value.slice(0, 70);
     document.getElementById("pcount").textContent = S.ed.text.length + "/70";
     refreshPreview(); saveEd();
+    return;
+  }
+  if ((id === "zoom" || id === "bx") && S.ed) {
+    if (id === "zoom") {
+      S.ed.zoom = Number(e.target.value) / 100;
+      e.target.style.setProperty("--p", ((S.ed.zoom * 100 - 50) / 250 * 100).toFixed(0) + "%");
+      document.getElementById("zoomv").textContent = Math.round(S.ed.zoom * 100) + "%";
+    } else {
+      S.ed.bx = Number(e.target.value) / 100;
+      e.target.style.setProperty("--p", e.target.value + "%");
+    }
+    refreshFg(); saveEd();
     return;
   }
   if (id === "frame" && S.ed) {
@@ -1224,6 +1303,7 @@ function onClick(e) {
     }
     if (act === "trim-reset") { ed.start = c.sel[0]; ed.end = c.sel[1]; haptic(); saveEd(); render(); return; }
     if (act === "fmt") { ed.format = el.dataset.v; haptic(); saveEd(); render(); return; }
+    if (act === "blur-reset") { ed.zoom = 1.35; ed.bx = 0.5; haptic(); saveEd(); render(); return; }
     if (act === "auto-frame") { ed.auto = !ed.auto; haptic(); saveEd(); render(); return; }
     if (act === "quote") { ed.text = c.quote.slice(0, 70); haptic(); saveEd(); render(); return; }
     if (act === "style") { S.sheet = "style"; S.sheetKind = "style"; S.sheetAnim = true; haptic(); render(); return; }

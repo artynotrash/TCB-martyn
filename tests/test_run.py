@@ -182,3 +182,7 @@ def test_build_params_rejects_bad_ranges():
             run.build_params(b)
     p = run.build_params({"video_id": "v1", "start": 0, "end": 10, "format": "zzz", "frame": "auto"})
     assert p["format"] == "crop" and p["frame"] == "auto" and p["style"]["bg"] == "white"
+    assert (p["zoom"], p["bx"]) == (1.35, 0.5)
+    p = run.build_params({"video_id": "v1", "start": 0, "end": 10, "format": "blur", "zoom": "9", "bx": -2})
+    assert (p["zoom"], p["bx"]) == (3.0, 0.0)
+    assert run.build_params({"video_id": "v1", "start": 0, "end": 10, "zoom": "x"})["zoom"] == 1.35

@@ -49,3 +49,12 @@ def test_render_original_keeps_landscape(sample, tmp_path):
                           cfg={"preset": "ultrafast"})
     info = probe(Path(out))
     assert (info["width"], info["height"]) == (1280, 720)  # исходник 1280×720 не растягивается
+
+
+@pytest.mark.parametrize("blur", [(0.7, 0.0), (2.6, 1.0), (3.0, 0.3)])
+def test_render_blur_zoom_and_shift(sample, tmp_path, blur):
+    """Размер и сдвиг картинки в blur: и мельче кадра, и крупнее — всегда 1080×1920."""
+    out = render_vertical(sample, tmp_path / "b.mp4", start=1, duration=2, layout="blur",
+                          cfg={"preset": "ultrafast"}, blur=blur)
+    info = probe(Path(out))
+    assert (info["width"], info["height"]) == (1080, 1920)
