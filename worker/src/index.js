@@ -268,6 +268,27 @@ async function listRuns(env) {
   return data.workflow_runs || [];
 }
 
+async function cancelRun(env, runId) {
+  const resp = await fetch(
+    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/runs/${runId}/cancel`,
+    { method: "POST", headers: ghHeaders(env) },
+  );
+  // 409 — запуск уже закончился: отменять нечего
+  if (resp.status !== 202 && resp.status !== 409) throw new Error(`GitHub ответил ${resp.status}`);
+}
+
+// Запуск задачи, которая ещё не прислала свой номер (стоит в очереди): тот же стример,
+// создан сразу после задачи и ещё не закончился.
+export function findRunFor(job, runs) {
+  const from = (job.created || 0) - 15000;
+  const cand = runs
+    .filter((r) => r.status !== "completed")
+    .filter((r) => String(r.display_title || "").endsWith(`: ${job.login}`))
+    .filter((r) => Date.parse(r.created_at) >= from)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  return cand[0] || null;
+}
+
 // ---------------------------------------------------------------------------
 // Клавиатуры и тексты
 
@@ -795,6 +816,17 @@ async function handleProgress(request, env) {
   if (!/^[a-z0-9]{6,20}$/.test(id)) return new Response("bad job", { status: 400 });
   const job = await env.STATE.get(`job:${id}`, "json");
   if (!job) return new Response("ok");
+  const runId = /^\d{1,15}$/.test(String(body.run_id || "")) ? String(body.run_id) : "";
+  if (job.status === "cancelled") {
+    // отменили, пока запуск ещё не начался: останавливаем его, как только он о себе сообщил
+    if (runId && !job.run_id) {
+      job.run_id = runId;
+      await env.STATE.put(`job:${id}`, JSON.stringify(job), { expirationTtl: JOB_TTL });
+      await cancelRun(env, runId).catch(() => {});
+    }
+    return new Response("cancelled");
+  }
+  if (runId) job.run_id = runId;
   if (["queued", "running", "done", "error"].includes(body.status)) job.status = body.status;
   if (body.status === "error" && !Array.isArray(body.steps)) {
     for (const s of job.steps || []) if (s.state === "active") s.state = "error";
@@ -1210,12 +1242,40 @@ async function handleApi(request, env, url) {
   }
 
   if (path === "clip-remove") {
+    // один клип (id) или сразу несколько (ids) — для чистки списка
+    const ids = (Array.isArray(body.ids) ? body.ids : [body.id]).map(String).filter((x) => CLIP_ID_RE.test(x)).slice(0, MAX_STORED_CLIPS);
     const clips = await loadClips(env);
-    await env.STATE.put("clips", JSON.stringify(clips.filter((c) => c.id !== String(body.id))));
-    if (CLIP_ID_RE.test(String(body.id))) {
-      await Promise.all(["v", "p", "w"].map((k) => env.STATE.delete(`media:${k}:${body.id}`)));
+    const left = clips.filter((c) => !ids.includes(c.id));
+    if (left.length !== clips.length) await env.STATE.put("clips", JSON.stringify(left));
+    await Promise.all(ids.flatMap((x) => ["v", "p", "w"].map((k) => env.STATE.delete(`media:${k}:${x}`))));
+    return json({ ok: true, removed: clips.length - left.length });
+  }
+
+  // Отмена задачи из вкладки «Сейчас»: останавливаем запуск в GitHub и помечаем задачу
+  if (path === "job-cancel") {
+    const id = String(body.id || "");
+    if (!/^[a-z0-9]{6,20}$/.test(id)) return json({ error: t("api_no_job") }, 404);
+    const job = await env.STATE.get(`job:${id}`, "json");
+    if (!job) return json({ error: t("api_no_job") }, 404);
+    if (job.status !== "queued" && job.status !== "running") return json({ ok: true, job });
+    let runId = job.run_id;
+    if (!runId) {
+      const run = findRunFor(job, await listRuns(env).catch(() => []));
+      if (run) runId = String(run.id);
     }
-    return json({ ok: true });
+    if (runId) {
+      try {
+        await cancelRun(env, runId);
+      } catch (e) {
+        return json({ error: t("api_cancel_fail", e.message) }, 502);
+      }
+      job.run_id = runId;
+    }
+    job.status = "cancelled";
+    for (const st of job.steps || []) if (st.state === "active" || st.state === "wait") st.state = "wait";
+    job.updated = Date.now();
+    await env.STATE.put(`job:${id}`, JSON.stringify(job), { expirationTtl: JOB_TTL });
+    return json({ ok: true, job });
   }
 
   // ИИ смотрит превью и предлагает монтаж; ответ запоминается в клипе (повторно — только с refresh)

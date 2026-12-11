@@ -125,6 +125,15 @@ h2{margin:0;font-size:17px;font-weight:600}
 .chip .cn{color:var(--mute);font-weight:500;margin-left:4px}
 .chip.on .cn{color:rgba(255,255,255,.8)}
 .chip.chav{display:inline-flex;align-items:center;gap:7px;padding-left:6px}
+.pick{position:absolute;top:7px;right:7px;z-index:2;width:24px;height:24px;border-radius:12px;border:2px solid #fff;background:rgba(11,10,15,.45);display:flex;align-items:center;justify-content:center}
+.pick.on{background:#fff}
+.card.picked{border-color:#a974ff;box-shadow:0 0 0 2px #a974ff}
+.selbar{position:fixed;left:16px;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:6;display:flex;gap:8px}
+.selbar .btn{flex:1;height:50px;border-radius:15px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.btn.del{background:#ff4d5e;color:#fff}
+.btn.del:disabled{background:#3a2a30;color:#8b7f86}
+.btn.ghost{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:var(--ink)}
+.toast .ta{float:right;margin:-4px -4px -4px 10px;height:28px;padding:0 12px;border-radius:9px;border:0;background:#fff;color:#0b0a0f;font-size:13px;font-weight:700}
 .chip.sm{height:34px;min-width:0;padding:0 12px;font-size:13px;display:inline-flex;align-items:center}
 .cgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .card.tile{padding:6px;display:flex;flex-direction:column;gap:5px;text-align:left;width:100%;min-width:0;border-radius:16px}
@@ -245,6 +254,12 @@ var TX = {
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
     buildStarted: "Собираю. Готовый клип придёт в чат через 2–5 минут", noVod: "Записи этого стрима больше нет — собрать клип нельзя, только посмотреть в чате.",
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
+    select: "Выбрать", selAll: "Выбрать все", selNone: "Снять все", selDone: "Готово",
+    selHint: "Отметьте клипы, которые надо убрать из списка",
+    delN: function (n) { return n ? "Удалить (" + n + ")" : "Удалить"; },
+    delAgain: function (n) { return "Точно удалить " + n + " " + W(n) + "?"; },
+    deleted: function (n) { return "Удалил " + n + " " + W(n); }, undo: "Вернуть", restored: "Вернул",
+    cancelJob: "Отменить", cancelAgain: "Нажмите ещё раз — отменю", cancelled: "Отменено", jobCancelled: "Отменил",
     styleTitle: "Стиль плашки", presets: "Готовые", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
     outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", learnRetry: "Повторить", learnTitle: "Обучение ИИ", learnChip: "Обучение", learnText: "Присылайте боту в чат ссылки на TikTok / YouTube Shorts или сами видео — ролики, на которые хотите быть похожи (в TikTok: «Поделиться» → «Копировать ссылку» → вставить боту). ИИ посмотрит каждый и запомнит раскладку, длину, заголовки, плашку и монтаж. Чем больше образцов — тем точнее.", learnUrl: "Ссылка на ролик", learnAdd: "Добавить", learnGot: "Что ИИ понял", learnNone: "Пока нет образцов — пришлите первый.", learnLen: "длина", learnCaps: "заголовки капсом", learnHooks: "заголовки как в образцах", learnStyle: "Взять стиль плашки из образцов", learnStyled: "Стиль плашки взят из образцов", learnRules: "Ваши правила (ИИ будет их соблюдать)", learnRulesPh: "Например: заголовки капсом, коротко, с 💀; клип 15–25 с; начинать сразу с действия", learnSave: "Сохранить", learnSaved: "Сохранено", learnList: "Образцы", learnWait: "ИИ смотрит…", learnErr: "не получилось", learnAdded: "Добавил — ИИ посмотрит за 1–3 мин", learnOn: "учится на образцах", lay_split: "вебка сверху + экран", lay_crop: "9:16 кадр", lay_blur: "9:16 с размытием", lay_wide: "16:9", lay_other: "другое", extNote: function (x) { return "Клип длиннее фрагмента: " + x + " из записи стрима. В превью этих секунд нет, в готовом видео будут."; }, extBefore: "до начала", extAfter: "с после конца", aiWhole: "весь фрагмент, как в чате", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "Нажмите «Идея» — ИИ посмотрит клип со звуком и сам обрежет его внутри фрагмента (начало — сразу с действия, конец — после фразы), поменяет формат (вебка сверху, если она есть), заголовок и место плашки, всё сразу видно в превью. «Авто-монтаж» — то же самое и сразу соберёт готовое видео.", aiUndo: "Вернуть как было", aiDid: "ИИ поменял:", aiCut: "обрезка", aiFmt: "формат", aiTtl: "заголовок", aiBuilding: "Готовое видео собирается — пришлю в чат через 2–3 мин (ход — во вкладке «Сейчас»).", aiSame: "ИИ оставил как было", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
@@ -292,6 +307,12 @@ var TX = {
     build: "Build clip", building: "Building…", buildAgain: "Build again",
     buildStarted: "Building. The clip will arrive in the bot chat in 2–5 minutes", noVod: "This stream's recording is gone — the clip can't be built, only watched in the chat.",
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
+    select: "Select", selAll: "Select all", selNone: "Clear", selDone: "Done",
+    selHint: "Tick the clips to remove from the list",
+    delN: function (n) { return n ? "Delete (" + n + ")" : "Delete"; },
+    delAgain: function (n) { return "Really delete " + n + " " + W(n) + "?"; },
+    deleted: function (n) { return "Deleted " + n + " " + W(n); }, undo: "Undo", restored: "Restored",
+    cancelJob: "Cancel", cancelAgain: "Tap again to cancel", cancelled: "Cancelled", jobCancelled: "Cancelled",
     styleTitle: "Plate style", presets: "Presets", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
     outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", learnRetry: "Retry", learnTitle: "Teach the AI", learnChip: "Teach", learnText: "Send the bot TikTok / YouTube Shorts links or the videos themselves — clips you want yours to look like (in TikTok: Share → Copy link → paste to the bot). AI watches each one and learns the layout, length, titles, plate and editing. The more references, the better.", learnUrl: "Video link", learnAdd: "Add", learnGot: "What the AI learned", learnNone: "No references yet — send the first one.", learnLen: "length", learnCaps: "titles in caps", learnHooks: "titles like in the references", learnStyle: "Use the plate style from references", learnStyled: "Plate style taken from the references", learnRules: "Your rules (the AI will follow them)", learnRulesPh: "E.g.: titles in caps, short, with 💀; clip 15–25 s; start right with the action", learnSave: "Save", learnSaved: "Saved", learnList: "References", learnWait: "AI is watching…", learnErr: "failed", learnAdded: "Added — AI will watch it in 1–3 min", learnOn: "learns from references", lay_split: "webcam on top + screen", lay_crop: "9:16 crop", lay_blur: "9:16 blurred", lay_wide: "16:9", lay_other: "other", extNote: function (x) { return "The clip is longer than the fragment: " + x + " from the stream recording. Not in the preview, but in the final video."; }, extBefore: "before the start", extAfter: "s after the end", aiWhole: "the whole fragment, as in the chat", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "Tap “Idea” — AI watches the clip with sound and trims it inside the fragment (start right at the action, end after the sentence), changes the format (webcam on top if there is one), the title and where the plate goes; you see it right away in the preview. “Auto edit” does the same and builds the final video at once.", aiUndo: "Undo", aiDid: "AI changed:", aiCut: "cut", aiFmt: "format", aiTtl: "title", aiBuilding: "The final video is being built — I will send it to the chat in 2–3 min (progress in the “Now” tab).", aiSame: "AI kept it as it was", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
@@ -423,6 +444,16 @@ function toast(text, bad) {
   haptic(bad ? "err" : "ok");
 }
 function fail(e) { toast(e.message || String(e), true); }
+// тост с кнопкой (например «Вернуть»): держится дольше обычного
+function toastAct(text, label, act, ms) {
+  toast(text);
+  clearTimeout(toastTimer);
+  var el = document.getElementById("toast");
+  if (!el.dataset.on) { el.dataset.on = "1"; el.addEventListener("click", onClick); }
+  el.innerHTML = '<button class="ta" data-act="' + act + '">' + esc(label) + "</button>" + esc(text);
+  toastTimer = setTimeout(function () { el.style.display = "none"; }, ms);
+}
+function hideToast() { var el = document.getElementById("toast"); if (el) el.style.display = "none"; }
 
 function activeJobs() {
   return S.jobs.filter(function (j) {
@@ -597,8 +628,18 @@ function viewClips() {
     cnt[c.login]++;
   });
   if (V.ch !== "all" && !cnt[V.ch]) V.ch = "all";
-  // вид (плитки / карточки) и каналы
+  var list = all.filter(function (c) { return V.ch === "all" || c.login === V.ch; });
+  if (S.sel) {
+    // режим выбора: отмечаем клипы и удаляем пачкой
+    var n = selCount(), allOn = list.length && list.every(function (c) { return S.sel[c.id]; });
+    h += '<div class="chips"><button class="chip sm" data-act="sel-off">' + t("selDone") + "</button>" +
+      '<button class="chip sm' + (allOn ? " on" : "") + '" data-act="sel-all">' + (allOn ? t("selNone") : t("selAll")) + ' <span class="cn">' + list.length + "</span></button></div>" +
+      '<div class="meta" style="margin:-4px 2px 0">' + t("selHint") + "</div>";
+    h += '<div class="selbar"><button class="btn del" data-act="sel-del"' + (n ? "" : " disabled") + ">" + (S.selConfirm && n ? t("delAgain", n) : t("delN", n)) + "</button></div>";
+  } else
+  // вид (плитки / карточки), выбор и каналы
   h += '<div class="chips"><button class="chip sm" aria-label="' + t("view") + '" data-act="cv" data-f="grid" data-v="' + (V.grid ? "0" : "1") + '">' + (V.grid ? I.rows : I.grid) + "</button>" +
+    '<button class="chip sm" data-act="sel-on">' + t("select") + "</button>" +
     '<button class="chip' + (V.ch === "all" ? " on" : "") + '" data-act="cv" data-f="ch" data-v="all">' + t("all") + ' <span class="cn">' + all.length + "</span></button>" +
     (who.length > 1 ? who.map(function (l) {
       var c = all.find(function (x) { return x.login === l; }), s = byLogin(l) || {};
@@ -606,10 +647,46 @@ function viewClips() {
         esc(c.display || l) + ' <span class="cn">' + cnt[l] + "</span></button>";
     }).join("") : "") + "</div>";
   // новые сверху, самые старые внизу
-  var list = all.filter(function (c) { return V.ch === "all" || c.login === V.ch; })
-    .sort(function (a, b) { return b.created - a.created || a.n - b.n; });
+  list.sort(function (a, b) { return b.created - a.created || a.n - b.n; });
   var items = list.map(V.grid ? clipTile : clipCard).join("");
-  return h + (V.grid ? '<div class="cgrid">' + items + "</div>" : items);
+  return h + (V.grid ? '<div class="cgrid">' + items + "</div>" : items) + (S.sel ? '<div style="height:64px"></div>' : "");
+}
+// Удаление с «Вернуть»: клипы сразу пропадают из списка, а на сервер запрос уходит через 5 секунд.
+function removeClips(ids) {
+  flushRemove();
+  var gone = (S.clips || []).filter(function (c) { return ids.indexOf(c.id) >= 0; });
+  S.clips = (S.clips || []).filter(function (c) { return ids.indexOf(c.id) < 0; });
+  S.sel = null; S.selConfirm = false;
+  S.delPending = { ids: ids, clips: gone, timer: setTimeout(flushRemove, 5000) };
+  render();
+  toastAct(t("deleted", ids.length), t("undo"), "undo-del", 5000);
+}
+function flushRemove() {
+  var p = S.delPending;
+  if (!p) return;
+  clearTimeout(p.timer); S.delPending = null;
+  api("clip-remove", { ids: p.ids }).then(function () {
+    p.ids.forEach(function (id) { try { localStorage.removeItem("ed:" + id); } catch (e) {} });
+  }).catch(function (e) {
+    // не вышло — возвращаем клипы в список, чтобы не казалось, что они удалены
+    S.clips = p.clips.concat(S.clips || []); render(); fail(e);
+  });
+}
+function undoRemove() {
+  var p = S.delPending;
+  if (!p) return;
+  clearTimeout(p.timer); S.delPending = null;
+  S.clips = p.clips.concat(S.clips || []);
+  hideToast(); toast(t("restored")); render();
+}
+document.addEventListener("visibilitychange", function () { if (document.hidden) flushRemove(); });
+function selCount() { return Object.keys(S.sel || {}).length; }
+// В режиме выбора нажатие отмечает клип, а не открывает редактор.
+function clipAct(c) {
+  return S.sel ? ' data-act="sel" data-id="' + esc(c.id) + '"' : ' data-act="edit" data-id="' + esc(c.id) + '"';
+}
+function pickMark(c) {
+  return S.sel ? '<span class="pick' + (S.sel[c.id] ? " on" : "") + '">' + (S.sel[c.id] ? I.check : "") + "</span>" : "";
 }
 // когда бот нашёл клип: «11.12, 08:19» (в этом году без года)
 function foundAt(ms) {
@@ -625,8 +702,8 @@ function clipLine(c) { return c.quote ? "«" + c.quote + "»" : c.title ? "«" +
 function clipCard(c) {
   var s = byLogin(c.login) || {};
   var meta = "#" + c.n + (c.views ? " · 👁 " + c.views : c.score ? " · ⭐ " + (Math.round(c.score * 10) / 10) : "");
-  return '<button class="card" style="padding:10px;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%" data-act="edit" data-id="' + esc(c.id) + '">' +
-    clipThumb(c) + clipTags(c) +
+  return '<button class="card' + (S.sel && S.sel[c.id] ? " picked" : "") + '" style="padding:10px;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%"' + clipAct(c) + ">" +
+    clipThumb(c) + clipTags(c) + pickMark(c) +
     '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
     '<span class="row" style="gap:10px;padding:0 4px 4px">' + av(s.avatar, c.display, 32) + "</span>" +
     '<span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:600">' + esc(clipLine(c) || c.display) + "</span>" +
@@ -637,8 +714,8 @@ function clipCard(c) {
 // компактная плитка: две в ряд
 function clipTile(c) {
   var st = buildJob(c.id) ? '<span class="tag busy">' + t("tBusy") + "</span>" : c.built ? '<span class="tag built">✓ ' + esc(FMT()[c.built.format] || "") + "</span>" : "";
-  return '<button class="card tile" data-act="edit" data-id="' + esc(c.id) + '">' + clipThumb(c) +
-    '<span class="tags">' + st + "</span>" +
+  return '<button class="card tile' + (S.sel && S.sel[c.id] ? " picked" : "") + '"' + clipAct(c) + ">" + clipThumb(c) +
+    '<span class="tags">' + st + "</span>" + pickMark(c) +
     '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
     '<span class="tl2">' + esc(clipLine(c) || c.display) + "</span>" +
     '<span class="meta" style="font-size:11px">' + esc(c.display) + " · #" + c.n + "</span>" +
@@ -990,7 +1067,9 @@ function viewNow() {
   act.forEach(function (j) {
     h += '<section class="hero"><div class="row">' + av(j.avatar, j.display, 42, "rgba(169,116,255,.55)") + "</span>" +
       '<span class="col"><span class="name">' + esc(j.display) + '</span><span class="meta" style="color:var(--soft)">' + esc(jobKind(j)) + t("goingFor") + ago(j.created) + "</span></span></div>" +
-      "<div>" + stepsHtml(j) + "</div></section>";
+      "<div>" + stepsHtml(j) + "</div>" +
+      '<button class="btn ghost" style="height:40px;font-size:14px' + (S.confirmCancel === j.id ? ";color:#ff8a96;border-color:rgba(255,77,94,.4)" : "") + '" data-act="job-cancel" data-id="' + esc(j.id) + '">' +
+      I.x + " " + (S.confirmCancel === j.id ? t("cancelAgain") : t("cancelJob")) + "</button></section>";
   });
   var done = S.jobs.filter(function (j) { return act.indexOf(j) < 0; });
   if (done.length) {
@@ -999,6 +1078,7 @@ function viewNow() {
       var res, col;
       if (j.status === "done") { res = (j.sent || 0) + t("of") + (j.total || 0); col = j.sent && j.sent === j.total ? "#5fd6a0" : "#ffb35c"; }
       else if (j.status === "error") { res = t("error"); col = "#ff8a96"; }
+      else if (j.status === "cancelled") { res = t("cancelled"); col = "var(--mute)"; }
       else { res = t("noAnswer"); col = "#ff8a96"; }
       var tag = j.log_url ? "a" : "div";
       h += "<" + tag + ' class="item"' + (j.log_url ? ' href="' + esc(j.log_url) + '" data-act="link"' : "") + ' style="color:var(--ink)">' + av(j.avatar, j.display, 34) + "</span>" +
@@ -1220,7 +1300,8 @@ function load() {
 }
 function loadClips() {
   return api("clips").then(function (d) {
-    S.clips = d.clips;
+    var gone = S.delPending ? S.delPending.ids : [];
+    S.clips = d.clips.filter(function (c) { return gone.indexOf(c.id) < 0; });
     if (!typing()) render();
   }).catch(function (e) { if (!S.clips) { S.clips = []; render(); } fail(e); });
 }
@@ -1710,6 +1791,7 @@ function onClick(e) {
   if (act === "tab") {
     var v = el.dataset.v;
     if (v === S.tab) { if (v === "list") S.open = null; if (v === "clips") { saveEd(); S.edit = null; } }
+    S.sel = null; S.selConfirm = false; S.confirmCancel = null;
     S.tab = v;
     if (v === "now") poll();
     if (v === "clips") loadClips();
@@ -1789,6 +1871,36 @@ function onClick(e) {
     saveJSON("clipView", S.cv); haptic(); render(); return;
   }
   if (act === "edit") { haptic(); openEditor(el.dataset.id); return; }
+  if (act === "sel-on") { S.sel = {}; S.selConfirm = false; haptic(); render(); return; }
+  if (act === "sel-off") { S.sel = null; S.selConfirm = false; haptic(); render(); return; }
+  if (act === "sel" && S.sel) {
+    var sid = el.dataset.id;
+    if (S.sel[sid]) delete S.sel[sid]; else S.sel[sid] = true;
+    S.selConfirm = false; haptic(); render(); return;
+  }
+  if (act === "sel-all" && S.sel) {
+    var vis = (S.clips || []).filter(function (x) { return S.cv.ch === "all" || x.login === S.cv.ch; });
+    var on = vis.length && vis.every(function (x) { return S.sel[x.id]; });
+    vis.forEach(function (x) { if (on) delete S.sel[x.id]; else S.sel[x.id] = true; });
+    S.selConfirm = false; haptic(); render(); return;
+  }
+  if (act === "sel-del" && S.sel) {
+    var ids = Object.keys(S.sel);
+    if (!ids.length) return;
+    if (!S.selConfirm) { S.selConfirm = true; haptic(); render(); return; }
+    removeClips(ids); return;
+  }
+  if (act === "undo-del") { undoRemove(); return; }
+  if (act === "job-cancel") {
+    var jid = el.dataset.id;
+    if (S.confirmCancel !== jid) { S.confirmCancel = jid; haptic(); render(); return; }
+    S.confirmCancel = null; el.disabled = true;
+    api("job-cancel", { id: jid }).then(function (d) {
+      S.jobs = S.jobs.map(function (j) { return j.id === jid ? (d.job || Object.assign({}, j, { status: "cancelled" })) : j; });
+      toast(t("jobCancelled")); render(); poll();
+    }).catch(function (e2) { fail(e2); render(); });
+    return;
+  }
   if (act === "back") { back(); return; }
   var c = clipById(S.edit), ed = S.ed;
   if (c && ed) {

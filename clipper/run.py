@@ -150,7 +150,8 @@ class Progress:
         if not self.url:
             return
         try:
-            requests.post(self.url, json={"job_id": self.job_id, "steps": self.steps, **extra},
+            requests.post(self.url, json={"job_id": self.job_id, "steps": self.steps,
+                                                "run_id": os.environ.get("GITHUB_RUN_ID", ""), **extra},
                           headers={"X-Report-Secret": self.secret}, timeout=10)
         except requests.RequestException as e:
             print("progress failed:", e)
