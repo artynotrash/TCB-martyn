@@ -1076,6 +1076,8 @@ async function handleApi(request, env, url) {
     const build = {
       id: c.id, video_id: c.video_id, start, end,
       format: FORMATS.includes(body.format) ? body.format : "crop", frame,
+      zoom: Math.round(Math.max(0.5, Math.min(3, num(body.zoom ?? 1.35))) * 100) / 100,
+      bx: Math.round(Math.max(0, Math.min(1, num(body.bx ?? 0.5))) * 1000) / 1000,
       text: String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 70), style: cleanStyle(body.style),
       display: c.display, msg: c.msg,
     };

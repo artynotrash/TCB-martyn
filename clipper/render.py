@@ -48,20 +48,25 @@ def output_size(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: i
 
 def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920,
                  blur_zoom: float = 1.35, crop_plan=None, sendcmd_file: str | None = None,
-                 frame_x: float | None = None) -> str:
-    """frame_x — где стоит рамка 9:16: 0 = у левого края, 0.5 = по центру, 1 = у правого."""
+                 frame_x: float | None = None, blur_x: float = 0.5) -> str:
+    """frame_x — где стоит рамка 9:16: 0 = у левого края, 0.5 = по центру, 1 = у правого.
+    blur: blur_zoom — ширина картинки в долях ширины кадра (1 = ровно по ширине, больше — крупнее и
+    бока обрезаются, меньше — размытие и по бокам); blur_x — сдвиг по горизонтали (0 — левый край)."""
     if layout == "original":
         # Горизонтальный кадр как в стриме, без обрезки (команда /topN): не больше 1920×1080.
         return ("[0:v]scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
                 "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[v]")
     if layout == "blur":
-        fg_w = int(out_w * blur_zoom) // 2 * 2
+        zoom = max(0.5, min(3.0, float(blur_zoom)))
+        bx = round(max(0.0, min(1.0, float(blur_x))), 4)
+        fg_w = max(2, int(out_w * zoom) // 2 * 2)
         return (
             f"[0:v]split=2[bgsrc][fgsrc];"
             f"[bgsrc]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
             f"crop={out_w}:{out_h},boxblur=luma_radius=30:luma_power=2,eq=brightness=-0.08[bg];"
-            f"[fgsrc]scale={fg_w}:-2:flags=lanczos,crop={out_w}:ih[fg];"
-            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]"
+            f"[fgsrc]scale={fg_w}:-2:flags=lanczos,"
+            f"crop=w='min(iw,{out_w})':h='min(ih,{out_h})':x='(iw-ow)*{bx}':y='(ih-oh)/2'[fg];"
+            f"[bg][fg]overlay=x='(W-w)*{bx}':y='(H-h)/2',setsar=1,format=yuv420p[v]"
         )
     w, h, x = crop_window(src_w, src_h)
     if frame_x is not None:
@@ -85,7 +90,7 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
 
 def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict,
                     crop_plan=None, info: dict | None = None, frame_x: float | None = None,
-                    overlay: Path | None = None) -> Path:
+                    overlay: Path | None = None, blur: tuple[float, float] | None = None) -> Path:
     """Рендер отрезка [start, start+duration] исходника. crop_plan (framing.CropPlan) —
     куда ставить рамку 9:16 в режиме crop; без него — frame_x или по центру.
     overlay — PNG размером с готовый кадр (плашка с текстом), кладётся поверх."""
@@ -99,8 +104,9 @@ def render_vertical(src: Path | str, dst: Path, start: float, duration: float, l
         from .framing import sendcmd_script
         sendcmd_file = str(dst.with_suffix(".cmd"))
         Path(sendcmd_file).write_text(sendcmd_script(crop_plan, duration))
-    vf = video_filter(info["width"], info["height"], layout, out_w, out_h, cfg.get("blur_zoom", 1.35),
-                      crop_plan if layout == "crop" else None, sendcmd_file, frame_x)
+    zoom, bx = blur if blur else (cfg.get("blur_zoom", 1.35), 0.5)
+    vf = video_filter(info["width"], info["height"], layout, out_w, out_h, zoom,
+                      crop_plan if layout == "crop" else None, sendcmd_file, frame_x, bx)
     out_label = "[v]"
     if overlay:
         vf += ";[v][1:v]overlay=0:0:format=auto,format=yuv420p[vo]"

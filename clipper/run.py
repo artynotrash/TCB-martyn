@@ -471,8 +471,15 @@ def build_params(raw: dict | None) -> dict:
             frame = max(0.0, min(1.0, float(frame)))
         except (TypeError, ValueError):
             frame = 0.5
+    def num(key, lo, hi, default):
+        try:
+            v = float(b.get(key, default))
+        except (TypeError, ValueError):
+            return default
+        return max(lo, min(hi, v)) if v == v else default
+
     return {"id": str(b.get("id") or ""), "video_id": str(b["video_id"]), "start": start, "end": end,
-            "format": fmt, "frame": frame, "text": clean_text(b.get("text", "")),
+            "format": fmt, "frame": frame, "zoom": num("zoom", 0.5, 3.0, 1.35), "bx": num("bx", 0.0, 1.0, 0.5), "text": clean_text(b.get("text", "")),
             "style": clean_style(b.get("style")), "display": str(b.get("display") or ""),
             "reply_to": b.get("msg")}
 
@@ -516,7 +523,7 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
     plate = render_plate(b["text"], b["style"], ow, oh, workdir / "plate.png")
     out = workdir / "built.mp4"
     render_vertical(vod_url, out, b["start"], dur, layout, render_cfg, crop_plan=plan, info=info,
-                    frame_x=frame_x, overlay=plate)
+                    frame_x=frame_x, overlay=plate, blur=(b["zoom"], b["bx"]))
 
     progress.step(3)
     lines = [tr("build_done", display=esc(b["display"]), fmt=tr("fmt_" + b["format"]), dur=f"{dur:.0f}")]
