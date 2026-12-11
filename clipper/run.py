@@ -430,10 +430,9 @@ def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, 
                         workdir: Path, progress: Progress = NO_PROGRESS, step: int = 1,
                         sink=None, settings: dict | None = None) -> int:
     """Режет клипы зрителей из записи стрима (а если её нет — из файла клипа) и шлёт в Telegram.
-    Сам клип присылается как есть; в редакторе можно расширить его до ±30 с из записи."""
+    Сам клип присылается как есть; в редакторе монтируется ровно он."""
     settings = settings or {}
     tr = Tr(settings.get("ui_lang"))
-    pad = 30.0
     sent = 0
     vod_urls: dict[str, str | None] = {}
     for idx, m in enumerate(moments, 1):
@@ -460,12 +459,12 @@ def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, 
                 start = float(c.get("vod_offset") or 0) + m.start
                 extra, media = clip_media(out, m.duration, (0.0, m.duration), dims["width"], dims["height"],
                                           {}, workdir, f"{idx:02d}")
-                # превью — сам клип; окно для обрезки в записи шире (±15 с), но в превью его нет
-                extra["pv_off"] = round(start - max(0.0, start - pad), 2)
+                # превью и материал для монтажа — ровно присланный клип
+                extra["pv_off"] = 0.0
                 sink({
                     "id": clip_id(settings.get("job_id"), idx), "kind": "top", "display": display,
                     "video_id": c.get("video_id") or "", "vod": from_vod, "n": idx,
-                    "win": [round(max(0.0, start - pad), 2), round(start + m.duration + pad, 2)],
+                    "win": [round(start, 2), round(start + m.duration, 2)],
                     "sel": [round(start, 2), round(start + m.duration, 2)],
                     "src": [dims["width"], dims["height"]], "quote": "", "why": "",
                     "title": (c.get("title") or "")[:100], "views": int(c.get("view_count") or 0),

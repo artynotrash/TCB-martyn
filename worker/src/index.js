@@ -45,8 +45,7 @@ const RESERVED = new Set([
 const LOGIN_RE = /^[a-z0-9_]{3,25}$/;
 const WORKFLOW_FILE = "process.yml";
 const LEARN_FILE = "learn.yml";
-// насколько клип можно продлить за края сырого фрагмента (из записи стрима)
-const EXTEND_SEC = 60;
+
 // ссылки на ролики-образцы (не Twitch): TikTok, YouTube Shorts / видео, Instagram Reels и прочее, что умеет yt-dlp
 const REF_URL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:tiktok\.com|youtube\.com|youtu\.be|instagram\.com|x\.com|twitter\.com|vk\.com|vkvideo\.ru|kick\.com)\/\S+/i;
 const REF_MAX = 40;
@@ -1239,12 +1238,8 @@ async function handleApi(request, env, url) {
         return { error: aiError(e, t) };
       }
       // время из ИИ (от начала превью) → время записи стрима
-      const ai = {
-        ...idea, start: Math.round((c.win[0] + off + idea.start) * 100) / 100, end: Math.round((c.win[0] + off + idea.end) * 100) / 100, at: Date.now(),
-      };
-      // история не влезла во фрагмент — берём из записи стрима больше (в превью этого куска нет, в готовом видео будет)
-      if (c.vod && idea.cut_before && idea.start < 3) ai.start = Math.round(Math.max(0, c.win[0] - EXTEND_SEC) * 100) / 100;
-      if (c.vod && idea.cut_after && idea.end > duration - 3) ai.end = Math.round((c.win[1] + EXTEND_SEC) * 100) / 100;
+      // клип — весь сырой фрагмент, тот же материал, что пришёл в чат
+      const ai = { ...idea, start: c.win[0], end: c.win[1], at: Date.now() };
       const fresh = await loadClips(env);
       const i = fresh.findIndex((x) => x.id === c.id);
       if (i >= 0) {
@@ -1319,7 +1314,7 @@ async function handleApi(request, env, url) {
     if (!c.vod || !c.video_id) return json({ error: t("api_no_vod") }, 400);
     const r2 = (v) => Math.round(Number(v) * 100) / 100;
     const start = r2(body.start), end = r2(body.end);
-    if (!(start >= 0 && start >= c.win[0] - EXTEND_SEC - 0.05 && end <= c.win[1] + EXTEND_SEC + 0.05 && end - start >= 3 && end - start <= 240)) {
+    if (!(start >= c.win[0] - 0.05 && end <= c.win[1] + 0.05 && end - start >= 3 && end - start <= 240)) {
       return json({ error: t("api_bad_range") }, 400);
     }
     const frame = body.frame === "auto" ? "auto" : Math.max(0, Math.min(1, num(body.frame ?? 0.5)));
