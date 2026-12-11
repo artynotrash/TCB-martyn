@@ -98,7 +98,7 @@ test("add, list toggle, run, status", async () => {
   assert.match(sent.body.text, /clips: xqc/);
 });
 
-test("/top5 runs top-5 horizontally without changing saved settings", async () => {
+test("/top5 asks for the top-5 viewer clips horizontally without changing saved settings", async () => {
   const { env, calls } = setup();
   await tgUpdate(env, msg("twitch.tv/lacy"));
   calls.length = 0;
@@ -106,6 +106,7 @@ test("/top5 runs top-5 horizontally without changing saved settings", async () =
   const d = calls.find((c) => c.url.includes("/dispatches"));
   const s = JSON.parse(d.body.inputs.settings);
   assert.equal(s.max_clips, 5);
+  assert.equal(s.mode, "top");
   assert.equal(s.layout, "original");
   assert.equal(s.min_len, 15);
   const saved = (await env.STATE.get("streamers", "json")).lacy.settings;

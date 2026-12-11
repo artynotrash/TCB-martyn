@@ -102,6 +102,13 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
     stream, has_vod = tw.last_stream(user["id"], clip_cfg.get("no_vod_lookback_hours", 48))
     clips = tw.clips(user["id"], stream.started, stream.ended)
 
+    if settings.get("mode") == "top":
+        # /topN и кнопка «Топ»: только клипы зрителей этого стрима, по просмотрам.
+        # Стрим не помечаем обработанным — автозапуск всё равно сделает полную нарезку.
+        sent = process_top(tg, display, stream, has_vod, clips, settings, config, workdir)
+        report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, sent, None)
+        return sent
+
     sent, video_id = 0, None
     if has_vod:
         try:
@@ -263,9 +270,40 @@ def process_clips_only(tg: Telegram, display: str, stream, clips: list[dict], se
     fmt = "в горизонтальном формате" if settings.get("layout") == "original" else "в вертикальном формате"
     tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} {fmt}.")
 
+    return send_viewer_moments(tg, display, moments, settings.get("layout", "crop"),
+                               config.get("render", {}), workdir)
+
+
+# ---------------------------------------------------------------------------
+# /topN и кнопка «Топ»: самые просматриваемые клипы зрителей за последний стрим
+
+def top_selection(clips: list[dict], n: int, merge_window: float) -> list:
+    """Топ-N клипов по просмотрам; клипы одного и того же момента сливаются в один.
+    Клип берётся целиком, какой бы длины он ни был (до 60 с — больше Twitch не даёт)."""
+    return select_viewer_clips(clips, {"min_len": 0, "max_len": 60, "max_clips": n}, merge_window)
+
+
+def process_top(tg: Telegram, display: str, stream, has_vod: bool, clips: list[dict], settings: dict,
+                config: dict, workdir: Path) -> int:
+    n = settings["max_clips"]
+    when = stream.started.strftime("%d.%m %H:%M UTC")
+    moments = top_selection(clips, n, config.get("clips", {}).get("merge_window_sec", 30))
+    title = f'<a href="{stream.vod_url}">{esc(stream.title)}</a>' if has_vod else esc(stream.title or "")
+    head = f"🏆 <b>{esc(display)}</b> — топ клипов зрителей за стрим от {when}" + (f": {title}" if title else "")
+    if not moments:
+        tg.message(head + "\n\nЗрители не сделали ни одного клипа на этом стриме.")
+        return 0
+    note = "" if has_vod else "\n⚠️ Записи стрима нет — беру файлы клипов, в них могут быть титры автора клипа."
+    tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} горизонтально, "
+               "из записи стрима, без титров." + note)
+    return send_viewer_moments(tg, display, moments, "original", config.get("render", {}), workdir)
+
+
+def send_viewer_moments(tg: Telegram, display: str, moments: list, layout: str, render_cfg: dict,
+                        workdir: Path) -> int:
+    """Режет клипы зрителей из записи стрима (а если её нет — из файла клипа) и шлёт в Telegram."""
     sent = 0
     vod_urls: dict[str, str | None] = {}
-    layout, render_cfg = settings.get("layout", "crop"), config.get("render", {})
     for idx, m in enumerate(moments, 1):
         try:
             out = workdir / f"{idx:02d}_{m.clip['id']}.mp4"

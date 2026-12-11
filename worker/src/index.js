@@ -294,7 +294,7 @@ const HELP = [
   "• /list — список стримеров с галочками ✅ / ⬜.",
   "• /settings ник — длина клипа, сколько клипов, язык, вёрстка.",
   "• /run ник — обработать последний стрим сейчас. /run без ника — всех включённых.",
-  "• /top5 ник — 5 лучших моментов последнего стрима горизонтально, как в стриме (можно /top3, /top10…).",
+  "• /top5 ник — 5 самых просматриваемых клипов зрителей за последний стрим, горизонтально и без титров (можно /top3, /top7, /top10…).",
   "• /status — что сейчас в обработке и сколько клипов за сегодня.",
   "• /example — появится на этапе 4.",
 ].join("\n");
@@ -350,12 +350,12 @@ async function handleMessage(env, origin, msg) {
 
   if (cmd === "/run") return runCommand(env, origin, chatId, argLogin);
 
-  // /top5 ник — N лучших моментов последнего стрима в горизонтальном формате (как в стриме).
+  // /top5 ник — N самых просматриваемых клипов зрителей за последний стрим, горизонтально, из записи.
   const top = cmd.match(/^\/top(\d{1,2})$/);
   if (top) {
     const n = Number(top[1]);
     if (n < 1 || n > 20) return send(env, chatId, "Можно от /top1 до /top20. Пример: <code>/top5 ник</code>");
-    return runCommand(env, origin, chatId, argLogin, { max_clips: n, layout: "original" });
+    return runCommand(env, origin, chatId, argLogin, { mode: "top", max_clips: n, layout: "original" });
   }
 
   if (cmd === "/status") return statusCommand(env, chatId);
@@ -426,7 +426,7 @@ async function runCommand(env, origin, chatId, login, override = null) {
   if (ok.length) await bumpStats(env, "runs", ok.length);
   const lines = [];
   if (ok.length) {
-    const what = override ? `топ-${override.max_clips}, горизонтально` : "";
+    const what = override ? `топ-${override.max_clips} клипов зрителей, горизонтально` : "";
     lines.push(`▶️ Запустил обработку${what ? ` (${what})` : ""}: <b>${ok.map(escapeHtml).join(", ")}</b>`);
     lines.push("Клипы придут сюда через 3–10 минут. Ход работы — /status.");
   }
