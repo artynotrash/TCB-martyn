@@ -115,6 +115,22 @@ h2{margin:0;font-size:17px;font-weight:600}
 .th .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.25)}
 .th[style*="url"] .ph{display:none}
 .tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:700;background:rgba(11,10,15,.72);color:#fff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.tag.newt{background:var(--grad)}
+.nd{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:9px;background:#ff4d5e;color:#fff;font-size:11px;font-weight:800}
+.chip .cn{color:var(--mute);font-weight:500;margin-left:4px}
+.chip.on .cn{color:rgba(255,255,255,.8)}
+.chip.chav{display:inline-flex;align-items:center;gap:7px;padding-left:6px}
+.chip.sm{height:34px;min-width:0;padding:0 12px;font-size:13px;display:inline-flex;align-items:center}
+.vsep{flex:0 0 1px;background:rgba(255,255,255,.12);margin:6px 2px}
+.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card.tile{padding:6px;display:flex;flex-direction:column;gap:5px;text-align:left;width:100%;min-width:0;border-radius:16px}
+.card.tile .th{border-radius:11px}
+.card.tile .tag{height:19px;padding:0 6px;font-size:10px}
+.tl2{font-size:12.5px;font-weight:600;line-height:1.3;padding:0 3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}
+.card.tile .meta{padding:0 3px 3px}
+.grp{display:flex;align-items:center;gap:10px;width:100%;padding:12px;margin-top:6px;border-radius:16px;border:1px solid rgba(169,116,255,.18);background:linear-gradient(180deg,rgba(138,75,255,.12),rgba(255,255,255,.02));text-align:left}
+.grp .chev{color:var(--mute);display:flex;transition:transform .2s}
+.grp.open .chev{transform:rotate(90deg)}
 .tag.raw{background:rgba(255,255,255,.12);color:var(--soft)}
 .tag.built{background:rgba(47,158,111,.85)}
 .tag.busy{background:rgba(138,75,255,.85)}
@@ -203,6 +219,9 @@ var TX = {
     startedTop: function (n) { return "Запустил топ-" + n + ". Клипы придут в чат с ботом"; }, startedCut: function (n) { return "Запустил нарезку " + n + " " + W(n) + ". Придут в чат с ботом"; },
     numRange: "Число клипов — от 1 до " + MAX_CUT, addedOk: "Добавил. Авто-нарезка включена",
     clipsTitle: "Клипы", clipsSub: function (n) { return n + " " + W(n) + " за 30 дней · нажмите, чтобы собрать"; },
+    sBatch: "По запускам", sNew: "Сначала новые", sBest: "Лучшие", shFresh: "Не смотрел", shRaw: "Не собраны", shBuilt: "Собраны",
+    view: "Вид", noMatch: "Под этот фильтр клипов нет.", tNew: "новый", topOf: "клипы зрителей",
+    nClips: function (n) { return n + " " + W(n); }, nBuilt: function (n) { return "собрано " + n; },
     all: "Все", noClips: "Здесь появятся все клипы, которые пришлёт бот. Нажмите «Нарезать» или «Топ» у стримера.",
     kAuto: "Авто", kCut: "Нарезка", kTop: "Топ", tRaw: "сырой", tBuilt: function (f) { return "собран · " + FMT()[f]; }, tBusy: "собирается…", tNoVod: "без записи",
     editor: "Редактор", trimT: "Обрезка", start: "Начало", end: "Конец", earlier: "−1 с", later: "+1 с", sec: "с", reset: "Сбросить",
@@ -247,6 +266,9 @@ var TX = {
     startedTop: function (n) { return "Started top " + n + ". Clips will arrive in the bot chat"; }, startedCut: function (n) { return "Started cutting " + n + " " + W(n) + ". They'll arrive in the bot chat"; },
     numRange: "Number of clips — 1 to " + MAX_CUT, addedOk: "Added. Auto cut is on",
     clipsTitle: "Clips", clipsSub: function (n) { return n + " " + W(n) + " in 30 days · tap one to build it"; },
+    sBatch: "By run", sNew: "Newest", sBest: "Best", shFresh: "Unseen", shRaw: "Not built", shBuilt: "Built",
+    view: "View", noMatch: "No clips match this filter.", tNew: "new", topOf: "viewer clips",
+    nClips: function (n) { return n + " " + W(n); }, nBuilt: function (n) { return n + " built"; },
     all: "All", noClips: "Every clip the bot sends shows up here. Tap «Cut» or «Top» on a streamer.",
     kAuto: "Auto", kCut: "Cut", kTop: "Top", tRaw: "raw", tBuilt: function (f) { return "built · " + FMT()[f]; }, tBusy: "building…", tNoVod: "no recording",
     editor: "Editor", trimT: "Trim", start: "Start", end: "End", earlier: "−1 s", later: "+1 s", sec: "s", reset: "Reset",
@@ -287,7 +309,13 @@ function FMT() { return { wide: t("fWide"), crop: t("fCrop"), blur: t("fBlur") }
 
 var S = { tab: "list", streamers: [], jobs: [], stats: {}, open: null, q: "", results: [], sheet: null, sheetKind: "top", topN: 5, runN: "8",
   loading: true, error: "", history: {}, confirmDel: false, pending: {},
-  clips: null, clipFilter: "all", edit: null, ed: null, confirmClipDel: false, thumbs: {} };
+  clips: null, edit: null, ed: null, confirmClipDel: false, thumbs: {} };
+// как показывать клипы: канал, порядок, фильтр, плитки; что уже открывали; свёрнутые запуски
+S.cv = Object.assign({ ch: "all", sort: "batch", show: "all", grid: true }, loadJSON("clipView", {}));
+S.seen = loadJSON("seenClips", null);
+S.seenFirst = !S.seen;  // первый запуск после обновления: старые клипы не считаем новыми
+S.seen = S.seen || {};
+S.fold = loadJSON("clipFold", {});
 try { S.runN = localStorage.getItem("cutN") || "8"; } catch (e) {}
 var root = document.getElementById("root");
 var layer = document.getElementById("layer");
@@ -302,6 +330,8 @@ var I = {
   search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7d7a8c" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
   minus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 12h12"/></svg>',
   plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 12h12M12 6v12"/></svg>',
+  grid: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
+  rows: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/></svg>',
   arrow: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>',
   check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0b0a0f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -544,37 +574,114 @@ function clipTags(c) {
   else if (c.built) st = '<span class="tag built">' + esc(t("tBuilt", c.built.format)) + "</span>";
   else if (!c.vod) st = '<span class="tag raw">' + t("tNoVod") + "</span>";
   else st = '<span class="tag raw">' + t("tRaw") + "</span>";
-  return '<span class="tags"><span class="tag">' + k + "</span>" + st + "</span>";
+  return '<span class="tags">' + (S.seen[c.id] ? "" : '<span class="tag newt">' + t("tNew") + "</span>") + '<span class="tag">' + k + "</span>" + st + "</span>";
 }
 function viewClips() {
   var all = S.clips || [];
   var h = pageHead(t("clipsTitle"), S.clips ? t("clipsSub", all.length) : t("loading"));
   if (!S.clips) return h + '<div class="skel" style="height:220px"></div><div class="skel" style="height:220px"></div>';
   if (!all.length) return h + '<div class="card empty">' + t("noClips") + "</div>";
-  var who = [];
-  all.forEach(function (c) { if (who.indexOf(c.login) < 0) who.push(c.login); });
+  if (S.seenFirst) {
+    S.seenFirst = false;
+    all.forEach(function (c) { S.seen[c.id] = 1; });
+    saveJSON("seenClips", S.seen);
+  }
+  var V = S.cv;
+  // каналы: сколько клипов у каждого и сколько ещё не открывали
+  var who = [], cnt = {}, fresh = {};
+  all.forEach(function (c) {
+    if (!cnt[c.login]) { who.push(c.login); cnt[c.login] = 0; fresh[c.login] = 0; }
+    cnt[c.login]++;
+    if (!S.seen[c.id]) fresh[c.login]++;
+  });
+  if (V.ch !== "all" && !cnt[V.ch]) V.ch = "all";
+  var freshAll = all.filter(function (c) { return !S.seen[c.id]; }).length;
+  var dot = function (n) { return n ? '<span class="nd">' + n + "</span>" : ""; };
   if (who.length > 1) {
-    h += '<div class="chips"><button class="chip' + (S.clipFilter === "all" ? " on" : "") + '" data-act="cf" data-v="all">' + t("all") + "</button>" +
+    h += '<div class="chips"><button class="chip' + (V.ch === "all" ? " on" : "") + '" data-act="cv" data-f="ch" data-v="all">' + t("all") + " " + all.length + dot(freshAll) + "</button>" +
       who.map(function (l) {
-        var c = all.find(function (x) { return x.login === l; });
-        return '<button class="chip' + (S.clipFilter === l ? " on" : "") + '" data-act="cf" data-v="' + esc(l) + '">' + esc(c.display || l) + "</button>";
+        var c = all.find(function (x) { return x.login === l; }), s = byLogin(l) || {};
+        return '<button class="chip chav' + (V.ch === l ? " on" : "") + '" data-act="cv" data-f="ch" data-v="' + esc(l) + '">' + av(s.avatar, c.display, 24) + "</span>" +
+          esc(c.display || l) + ' <span class="cn">' + cnt[l] + "</span>" + dot(fresh[l]) + "</button>";
       }).join("") + "</div>";
   }
-  var list = all.filter(function (c) { return S.clipFilter === "all" || c.login === S.clipFilter; });
+  var opt = function (f, v, label) { return '<button class="chip sm' + (V[f] === v ? " on" : "") + '" data-act="cv" data-f="' + f + '" data-v="' + v + '">' + label + "</button>"; };
+  h += '<div class="chips">' + opt("sort", "batch", t("sBatch")) + opt("sort", "new", t("sNew")) + opt("sort", "best", t("sBest")) +
+    '</div><div class="chips">' + opt("show", "all", t("all")) + opt("show", "fresh", t("shFresh")) + opt("show", "raw", t("shRaw")) + opt("show", "built", t("shBuilt")) +
+    '<span class="vsep"></span><button class="chip sm" aria-label="' + t("view") + '" data-act="cv" data-f="grid" data-v="' + (V.grid ? "0" : "1") + '">' + (V.grid ? I.rows : I.grid) + "</button></div>";
+
+  var list = all.filter(function (c) {
+    if (V.ch !== "all" && c.login !== V.ch) return false;
+    if (V.show === "fresh") return !S.seen[c.id];
+    if (V.show === "raw") return !c.built;
+    if (V.show === "built") return !!c.built;
+    return true;
+  });
+  if (!list.length) return h + '<div class="card empty">' + t("noMatch") + "</div>";
+  var card = function (c) { return V.grid ? clipTile(c) : clipCard(c); };
+  var wrap = function (items) { return V.grid ? '<div class="cgrid">' + items + "</div>" : items; };
+  if (V.sort !== "batch") {
+    list = list.slice().sort(V.sort === "new"
+      ? function (a, b) { return b.created - a.created || a.n - b.n; }
+      : function (a, b) { return (b.score || 0) - (a.score || 0) || (b.views || 0) - (a.views || 0); });
+    return h + wrap(list.map(card).join(""));
+  }
+  // по запускам: каждый запуск бота (одна ночь авто-режима, одна «Нарезка», один «Топ») — отдельная группа
+  var groups = [], byKey = {};
   list.forEach(function (c) {
-    if (!c.mp) needThumb(c);
-    var s = byLogin(c.login) || {};
-    var line = c.quote ? "«" + c.quote + "»" : c.title ? "«" + c.title + "»" : c.why || c.stream_title || "";
-    var meta = "#" + c.n + (c.views ? " · 👁 " + c.views : c.score ? " · ⭐ " + c.score : "") + " · " + ago(c.created);
-    h += '<button class="card" style="padding:10px;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%" data-act="edit" data-id="' + esc(c.id) + '">' +
-      '<span class="th" data-th="' + esc(thumbKey(c)) + '" style="' + (c.mp ? "background-image:url('" + esc(c.mp) + "')" : thumbStyle(thumbKey(c))) + '"><span class="ph">' + I.film + "</span>" + clipTags(c) +
-      '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
-      '<span class="row" style="gap:10px;padding:0 4px 4px">' + av(s.avatar, c.display, 32) + "</span>" +
-      '<span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:600">' + esc(line || c.display) + "</span>" +
-      '<span class="meta">' + esc(c.display) + " · " + esc(meta) + "</span></span>" +
-      '<span style="color:var(--mute);display:flex">' + I.arrow + "</span></span></button>";
+    var k = c.id.slice(0, -2);
+    if (!byKey[k]) { byKey[k] = { key: k, items: [], created: 0 }; groups.push(byKey[k]); }
+    byKey[k].items.push(c);
+    byKey[k].created = Math.max(byKey[k].created, c.created);
+  });
+  groups.sort(function (a, b) { return b.created - a.created; });
+  groups.forEach(function (g) {
+    g.items.sort(function (a, b) { return a.n - b.n; });
+    var c = g.items[0], s = byLogin(c.login) || {}, open = !S.fold[g.key];
+    var nf = g.items.filter(function (x) { return !S.seen[x.id]; }).length;
+    var nb = g.items.filter(function (x) { return x.built; }).length;
+    var kind = { auto: t("kAuto"), cut: t("kCut"), top: t("kTop") }[c.kind] || "";
+    var title = c.kind === "top" ? t("topOf") : c.stream_title || "";
+    h += '<button class="grp' + (open ? " open" : "") + '" data-act="grp" data-v="' + esc(g.key) + '">' + av(s.avatar, c.display, 36) + "</span>" +
+      '<span class="col" style="flex:1;min-width:0"><span class="name" style="font-size:15px">' + esc(c.display) + ' <span class="lbl" style="font-weight:500">· ' + kind + " · " + ago(g.created) + "</span></span>" +
+      '<span class="meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (title ? esc(title) + " · " : "") + t("nClips", g.items.length) +
+      (nb ? " · " + t("nBuilt", nb) : "") + "</span></span>" + dot(nf) + '<span class="chev">' + I.arrow + "</span></button>";
+    if (open) h += wrap(g.items.map(card).join(""));
   });
   return h;
+}
+function clipThumb(c) {
+  if (!c.mp) needThumb(c);
+  return '<span class="th" data-th="' + esc(thumbKey(c)) + '" style="' + (c.mp ? "background-image:url('" + esc(c.mp) + "')" : thumbStyle(thumbKey(c))) + '"><span class="ph">' + I.film + "</span>";
+}
+function clipLine(c) { return c.quote ? "«" + c.quote + "»" : c.title ? "«" + c.title + "»" : c.why || c.stream_title || ""; }
+function clipCard(c) {
+  var s = byLogin(c.login) || {};
+  var meta = "#" + c.n + (c.views ? " · 👁 " + c.views : c.score ? " · ⭐ " + (Math.round(c.score * 10) / 10) : "") + " · " + ago(c.created);
+  return '<button class="card" style="padding:10px;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%" data-act="edit" data-id="' + esc(c.id) + '">' +
+    clipThumb(c) + clipTags(c) +
+    '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
+    '<span class="row" style="gap:10px;padding:0 4px 4px">' + av(s.avatar, c.display, 32) + "</span>" +
+    '<span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:600">' + esc(clipLine(c) || c.display) + "</span>" +
+    '<span class="meta">' + esc(c.display) + " · " + esc(meta) + "</span></span>" +
+    '<span style="color:var(--mute);display:flex">' + I.arrow + "</span></span></button>";
+}
+// компактная плитка: две в ряд
+function clipTile(c) {
+  var st = buildJob(c.id) ? '<span class="tag busy">' + t("tBusy") + "</span>" : c.built ? '<span class="tag built">✓ ' + esc(FMT()[c.built.format] || "") + "</span>" : "";
+  return '<button class="card tile" data-act="edit" data-id="' + esc(c.id) + '">' + clipThumb(c) +
+    '<span class="tags">' + (S.seen[c.id] ? "" : '<span class="tag newt">' + t("tNew") + "</span>") + st + "</span>" +
+    '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
+    '<span class="tl2">' + esc(clipLine(c) || c.display) + "</span>" +
+    '<span class="meta" style="font-size:11px">#' + c.n + (c.views ? " · 👁 " + c.views : c.score ? " · ⭐ " + (Math.round(c.score * 10) / 10) : "") + " · " + ago(c.created) + "</span></button>";
+}
+function markSeen(id) {
+  if (S.seen[id]) return;
+  S.seen[id] = 1;
+  var keep = {};
+  (S.clips || []).forEach(function (c) { if (S.seen[c.id]) keep[c.id] = 1; });
+  S.seen = keep;
+  saveJSON("seenClips", keep);
 }
 
 // ---------------------------------------------------------------------------
@@ -610,6 +717,7 @@ function openEditor(id) {
   if (S.ed.zoom == null) S.ed.zoom = b.zoom || 1.35;
   if (S.ed.bx == null) S.ed.bx = b.bx == null ? 0.5 : b.bx;
   S.edit = id; S.confirmClipDel = false; S.vt = null;
+  markSeen(id);
   render();
   window.scrollTo(0, 0);
 }
@@ -1278,7 +1386,15 @@ function onClick(e) {
     return;
   }
   // клипы и редактор
-  if (act === "cf") { S.clipFilter = el.dataset.v; haptic(); render(); return; }
+  if (act === "cv") {
+    var f = el.dataset.f;
+    S.cv[f] = f === "grid" ? el.dataset.v === "1" : el.dataset.v;
+    saveJSON("clipView", S.cv); haptic(); render(); return;
+  }
+  if (act === "grp") {
+    if (S.fold[el.dataset.v]) delete S.fold[el.dataset.v]; else S.fold[el.dataset.v] = 1;
+    saveJSON("clipFold", S.fold); haptic(); render(); return;
+  }
   if (act === "edit") { haptic(); openEditor(el.dataset.id); return; }
   if (act === "back") { back(); return; }
   var c = clipById(S.edit), ed = S.ed;
