@@ -93,6 +93,12 @@ h2{margin:0;font-size:17px;font-weight:600}
 .seg button{height:40px;border-radius:10px;border:0;background:none;font-size:13px;font-weight:600;color:var(--soft);display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;white-space:nowrap}
 .seg button small{display:block;font-size:11px;font-weight:500;opacity:.75}
 .seg.two button{height:52px;flex-direction:column;gap:1px;line-height:1.15}
+.seg.two button small{font-size:10.5px}
+.vp .hidv{opacity:0}
+.vp canvas.media{touch-action:none}
+.seam{position:absolute;left:0;right:0;height:0;border-top:2px dashed rgba(255,255,255,.75);pointer-events:none}
+.seam:after{content:"";position:absolute;left:50%;top:-7px;width:38px;height:12px;margin-left:-19px;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.split-part{position:absolute;left:0;right:0;overflow:hidden;background-repeat:no-repeat}
 .seg button.on{background:var(--grad);color:#fff;box-shadow:0 4px 12px rgba(138,75,255,.35)}
 .lang{display:flex;padding:3px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);flex:none}
 .lang button{width:40px;height:30px;border-radius:9px;border:0;background:none;font-size:12px;font-weight:700;color:var(--mute)}
@@ -229,7 +235,9 @@ var TX = {
     kAuto: "Авто", kCut: "Нарезка", kTop: "Топ", tRaw: "сырой", tBuilt: function (f) { return "собран · " + FMT()[f]; }, tBusy: "собирается…", tNoVod: "без записи",
     editor: "Редактор", trimT: "Обрезка", start: "Начало", end: "Конец", earlier: "−1 с", later: "+1 с", sec: "с", reset: "Сбросить",
     moment: "найденный момент", format: "Формат", fWide: "16:9", fCrop: "9:16 рамка", fBlur: "9:16 размытие",
-    fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие",
+    fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие", fSplitS: "вебка+экран",
+    splitHint: "Сверху вебка, снизу экран. Двигайте каждую часть пальцем, щипок — размер, линию между ними можно тянуть.",
+    splitNoCam: "Вебку сам не нашёл — поставьте её вручную в верхней части.", splitFound: "Вебку нашёл автоматически.", splitReset: "Сбросить", splitCamH: "Высота вебки",
     size: "Размер", shift: "Сдвиг", center: "По центру", dragHint: "двигайте пальцем, щипок — размер",
     frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
     text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
@@ -274,7 +282,9 @@ var TX = {
     kAuto: "Auto", kCut: "Cut", kTop: "Top", tRaw: "raw", tBuilt: function (f) { return "built · " + FMT()[f]; }, tBusy: "building…", tNoVod: "no recording",
     editor: "Editor", trimT: "Trim", start: "Start", end: "End", earlier: "−1 s", later: "+1 s", sec: "s", reset: "Reset",
     moment: "found moment", format: "Format", fWide: "16:9", fCrop: "9:16 frame", fBlur: "9:16 blur",
-    fWideS: "as streamed", fCropS: "frame", fBlurS: "blur",
+    fWideS: "as streamed", fCropS: "frame", fBlurS: "blur", fSplitS: "cam+screen",
+    splitHint: "Webcam on top, screen below. Drag each part, pinch to resize, drag the line between them.",
+    splitNoCam: "Couldn't find the webcam automatically — place it by hand in the top part.", splitFound: "Webcam found automatically.", splitReset: "Reset", splitCamH: "Webcam height",
     size: "Size", shift: "Shift", center: "Center", dragHint: "drag to move, pinch to resize",
     frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
     text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
@@ -668,13 +678,14 @@ function openEditor(id) {
   var b = c.built || {};
   S.ed = saved || {
     start: b.start || c.sel[0], end: b.end || c.sel[1],
-    format: b.format || loadJSON("fmt", "crop"), frame: 0.5, auto: true, text: b.text || "",
+    format: b.format || (c.cam ? "split" : loadJSON("fmt", "crop") === "split" ? "crop" : loadJSON("fmt", "crop")), frame: 0.5, auto: true, text: b.text || "",
     style: Object.assign({}, DEFAULT_STYLE, loadJSON("plateStyle", {}))
   };
   if (S.ed.style.y == null) S.ed.style.y = POS_Y[S.ed.style.pos] || 0.16;
   fixWeight(S.ed.style);
   if (S.ed.zoom == null) S.ed.zoom = b.zoom || 1.35;
   if (S.ed.bx == null) S.ed.bx = b.bx == null ? 0.5 : b.bx;
+  if (!saved && !b.format && S.ed.format === "split") S.ed.style.y = splitOf(c, S.ed).r;  // заголовок на стыке, как в нарезках
   S.edit = id; S.confirmClipDel = false; S.vt = null;
   render();
   window.scrollTo(0, 0);
@@ -730,6 +741,9 @@ function fitPlate(txt, weight, w, hgt, fam) {
   return { lines: lines, size: size };
 }
 // Плашка в превью: те же пропорции, что в plate.py. Прозрачность — только у плашки, текст всегда плотный.
+// эмодзи без обводки (как в готовом видео): обводка — только у букв
+var EMOJI_RE = /(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|\uFE0F\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*|[\u{1F1E6}-\u{1F1FF}]{2})/gu;
+function emojiSafe(line) { return esc(line).replace(EMOJI_RE, '<span style="text-shadow:none">$1</span>'); }
 function plateHtml(text, st, w, hgt, sample) {
   var txt = String(text || "").replace(/\s+/g, " ").trim() || (sample ? t("sample") : "");
   if (!txt) return "";
@@ -744,7 +758,7 @@ function plateHtml(text, st, w, hgt, sample) {
   var bw = tw + 2 * padX, bh = size * lh * fit.lines.length + 2 * padY;
   return '<div class="plw" style="top:' + y.toFixed(1) + '%"><span class="pl" style="font-size:' + size.toFixed(1) +
     "px;font-family:" + fontCss(st) + ",Inter,sans-serif;line-height:" + lh + ";font-weight:" + st.weight + ";padding:" + padY.toFixed(1) + "px " + padX.toFixed(1) + "px;border-radius:" + (shapeOf(st, "rad") * Math.min(bw, bh) / 2).toFixed(1) +
-    "px;background:" + bg + ";color:rgb(" + PLATE[st.color] + ");text-shadow:" + strokeShadow(stroke, contrastRgb(st.color)) + '">' + fit.lines.map(esc).join("<br>") + "</span></div>";
+    "px;background:" + bg + ";color:rgb(" + PLATE[st.color] + ");text-shadow:" + strokeShadow(stroke, contrastRgb(st.color)) + '">' + fit.lines.map(emojiSafe).join("<br>") + "</span></div>";
 }
 
 // Превью: широкий кадр (видео фрагмента), поверх — рамка 9:16 там, где она встанет, и плашка.
@@ -769,7 +783,7 @@ function trackAt(c, vt) {
 }
 function frameX(c, ed, vt) { return ed.auto ? trackAt(c, vt || 0) : ed.frame; }
 function stageSize(c, ed, maxW, maxH) {
-  if (ed.format === "blur") { var h = maxH; return { w: h * 9 / 16, h: h }; }
+  if (ed.format === "blur" || ed.format === "split") { var h = maxH; return { w: h * 9 / 16, h: h }; }
   var w = maxW;
   return { w: w, h: w / srcRatio(c) };
 }
@@ -789,6 +803,7 @@ function mediaHtml(c, ed, withVideo) {
   var img = imgUrl(c);
   var still = img ? '<img class="media" src="' + esc(img) + '" alt="">' : '<span class="media ph">' + I.film + "</span>";
   var main = withVideo && c.mv ? '<video id="vid" class="media" playsinline webkit-playsinline preload="metadata" src="' + esc(c.mv) + '"' + (img ? ' poster="' + esc(img) + '"' : "") + "></video>" : still;
+  if (ed.format === "split") return splitMediaHtml(c, ed, withVideo, img);
   if (ed.format !== "blur") return main;
   return (img ? '<img class="media blurbg" src="' + esc(img) + '" alt="">' : "") + '<div class="fg" style="' + fgStyle(c, ed) + '">' + main + "</div>";
 }
@@ -801,9 +816,10 @@ function fgStyle(c, ed) {
 function stageHtml(c, ed, maxW, maxH, main) {
   var box = stageSize(c, ed, maxW, maxH);
   var vt = main ? curVt() : (c.sel[0] + c.sel[1]) / 2 - c.win[0] - (c.pv_off || 0);
-  return '<div class="vp' + (main && ed.format === "blur" ? " drag" : "") + '" ' + (main ? 'id="vp" ' : "") + 'style="width:' + box.w.toFixed(0) + "px;height:" + box.h.toFixed(0) + 'px">' +
+  return '<div class="vp' + (main && (ed.format === "blur" || ed.format === "split") ? " drag" : "") + '" ' + (main ? 'id="vp" ' : "") + 'style="width:' + box.w.toFixed(0) + "px;height:" + box.h.toFixed(0) + 'px">' +
     mediaHtml(c, ed, main) + '<div class="ov" ' + (main ? 'id="ov"' : 'id="ovs"') + ">" + overlayHtml(c, ed, box, vt, !main) + "</div>" +
     (main && c.mv ? '<button class="playb" id="playb" aria-label="Play" data-act="play">' + I.play + "</button>" : "") +
+    (main && ed.format === "split" ? '<span class="seam" id="seam" style="top:' + (splitOf(c, ed).r * 100).toFixed(2) + '%"></span>' : "") +
     (main && ed.format === "blur" ? '<span class="tag autotag" style="top:10px;bottom:auto;left:10px;right:10px;justify-content:center;text-align:center">' + t("dragHint") + "</span>" : "") +
     (main && ed.format === "crop" && ed.auto ? '<span class="tag autotag">' + I.person + "&nbsp;" + (c.track && c.track.length > 1 ? t("byPeopleLive") : t("byPeopleNote")) + "</span>" : "") +
     "</div>";
@@ -833,13 +849,17 @@ function viewEditor() {
     "</b><span>" + mmss(span) + "</span></div></div>";
   h += aiCard(c);
   // формат и рамка
-  h += '<section class="card pad"><h2>' + t("format") + '</h2><div class="seg two">' + [["wide", "16:9", t("fWideS")], ["crop", "9:16", t("fCropS")], ["blur", "9:16", t("fBlurS")]].map(function (f) {
+  h += '<section class="card pad"><h2>' + t("format") + '</h2><div class="seg two">' + [["wide", "16:9", t("fWideS")], ["crop", "9:16", t("fCropS")], ["blur", "9:16", t("fBlurS")], ["split", "9:16", t("fSplitS")]].map(function (f) {
     return '<button class="' + (ed.format === f[0] ? "on" : "") + '" data-act="fmt" data-v="' + f[0] + '">' + f[1] + "<small>" + f[2] + "</small></button>";
   }).join("") + "</div>";
   if (ed.format === "crop") {
     h += '<div class="row" style="gap:10px"><span class="lbl">' + t("frame") + "</span>" +
       '<input id="frame" type="range" min="0" max="100" step="1" value="' + Math.round(ed.frame * 100) + '" style="flex:1;--p:' + Math.round(ed.frame * 100) + '%"' + (ed.auto ? " disabled" : "") + ">" +
       '<button class="chip' + (ed.auto ? " on" : "") + '" style="height:36px;display:flex;align-items:center;gap:6px;padding:0 12px" data-act="auto-frame">' + I.person + t("byPeople") + "</button></div>";
+  }
+  if (ed.format === "split") {
+    h += '<span class="meta" style="white-space:normal;line-height:1.4">' + (c.cam ? t("splitFound") + " " : t("splitNoCam") + " ") + t("splitHint") + "</span>" +
+      '<button class="btn ghost" style="height:40px;font-size:13px" data-act="split-reset">' + t("splitReset") + "</button>";
   }
   if (ed.format === "blur") {
     var zp = Math.round(ed.zoom * 100), bp = Math.round(ed.bx * 100);
@@ -890,6 +910,7 @@ function syncPlayer() {
   if (win && ed.format === "crop" && ed.auto) win.style.left = (trackAt(c, v.currentTime) * (1 - winFrac(c)) * 100).toFixed(2) + "%";
   var pb = document.getElementById("playb");
   if (pb) pb.innerHTML = v.paused ? I.play : I.pause;
+  if (ed.format === "split") drawSplit();
 }
 var playerLoop = 0;
 function loopPlayer() {
@@ -924,7 +945,7 @@ function bindPlayer() {
   var v = document.getElementById("vid");
   if (!v || v.dataset.bound) return;
   v.dataset.bound = "1";
-  ["play", "pause", "seeked", "loadedmetadata"].forEach(function (ev) { v.addEventListener(ev, loopPlayer); });
+  ["play", "pause", "seeked", "loadedmetadata", "loadeddata"].forEach(function (ev) { v.addEventListener(ev, loopPlayer); });
   v.addEventListener("loadedmetadata", function () {
     var c = clipById(S.edit);
     if (c && S.ed && v.currentTime < 0.01) seekTo(S.ed.start - c.win[0]);
@@ -1101,6 +1122,7 @@ function render() {
   root.innerHTML = '<main class="page">' + body + "</main>" + viewTabs();
   var newVid = document.getElementById("vid");
   if (oldVid && newVid && oldVid.getAttribute("src") === newVid.getAttribute("src")) {
+    oldVid.className = newVid.className;
     newVid.parentNode.replaceChild(oldVid, newVid);  // то же видео — не перезагружаем, позиция и звук сохраняются
   } else if (oldVid) oldVid.pause();
   bindPlayer(); syncPlayer();
@@ -1214,6 +1236,7 @@ function applyIdea(c, a, force) {
   ed.format = a.format;
   if (a.format === "crop") ed.auto = true;
   ed.style.pos = a.pos; ed.style.y = POS_Y[a.pos];
+  if (a.format === "split") ed.style.y = splitOf(c, ed).r;  // заголовок на стыке вебки и экрана, как в нарезках
   if (a.titles.length && (force || !ed.text || (c.ai && c.ai.titles.indexOf(ed.text) >= 0))) ed.text = a.titles[0];
   saveEd();
 }
@@ -1240,7 +1263,7 @@ function startBuild() {
   saveEd();
   haptic();
   api("build", { id: c.id, start: ed.start, end: ed.end, format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame, zoom: ed.zoom, bx: ed.bx,
-    text: ed.text, style: ed.style }).then(function (d) {
+    split: ed.format === "split" ? splitOf(c, ed) : null, text: ed.text, style: ed.style }).then(function (d) {
     S.jobs = [d.job].concat(S.jobs);
     toast(t("buildStarted"));
     render(); schedule();
@@ -1252,6 +1275,129 @@ function startBuild() {
 
 var searchTimer, searchSeq = 0;
 // blur: картинку двигают пальцем (влево-вправо) и меняют размер щипком
+// ---------------------------------------------------------------------------
+// «Вебка + экран» (как в render.py / webcam.py): r — доля высоты под вебку,
+// cam / game — [x, y, ширина] области в долях кадра; высота области — из её пропорции.
+function srcDims(c) { return c.src && c.src[0] && c.src[1] ? c.src : [1920, 1080]; }
+function regionAspect(r, part) { return 1080 / (1920 * (part === "cam" ? r : 1 - r)); }
+// поправить область, чтобы она была внутри кадра; → высота в долях кадра
+function fitBox(box, aspect, sw, sh) {
+  box[2] = Math.max(0.03, Math.min(1, box[2]));
+  var hf = box[2] * sw / aspect / sh;
+  if (hf > 1) { hf = 1; box[2] = sh * aspect / sw; }
+  box[0] = Math.max(0, Math.min(1 - box[2], box[0]));
+  box[1] = Math.max(0, Math.min(1 - hf, box[1]));
+  return hf;
+}
+function defaultSplit(cam, sw, sh) {
+  var r = 0.4, camBox = [0, 0, 0.3];
+  if (cam) {
+    var ca = cam[2] * sw / Math.max(1e-6, cam[3] * sh);
+    r = Math.min(0.55, Math.max(0.25, 1080 / ca / 1920));
+    var ta = regionAspect(r, "cam");
+    if (ca > ta) { var w = cam[3] * sh * ta / sw; camBox = [cam[0] + (cam[2] - w) / 2, cam[1], w]; }
+    else { var hh = cam[2] * sw / ta / sh; camBox = [cam[0], cam[1] + (cam[3] - hh) / 2, cam[2]]; }
+  }
+  var gw = Math.min(1, sh * regionAspect(r, "game") / sw), gx = 0.5 - gw / 2;
+  if (cam) {
+    if (cam[0] + cam[2] / 2 < 0.5) gx = Math.min(gx + 0.1, Math.max(gx, cam[0] + cam[2]));
+    else gx = Math.max(gx - 0.1, Math.min(gx, cam[0] - gw));
+    gx = Math.min(1 - gw, Math.max(0, gx));
+  }
+  return { r: r, cam: camBox, game: [gx, 0, gw] };
+}
+function splitOf(c, ed) {
+  var d = srcDims(c);
+  if (!ed.split || !ed.split.cam || !ed.split.game) ed.split = defaultSplit(c.cam, d[0], d[1]);
+  fitBox(ed.split.cam, regionAspect(ed.split.r, "cam"), d[0], d[1]);
+  fitBox(ed.split.game, regionAspect(ed.split.r, "game"), d[0], d[1]);
+  return ed.split;
+}
+// для окна «Стиль» и пока видео нет: две части из картинки (CSS-фон)
+function partStyle(box, hf, url) {
+  var bw = (100 / box[2]).toFixed(2), bh = (100 / hf).toFixed(2);
+  var px = box[2] >= 1 ? 0 : box[0] / (1 - box[2]) * 100, py = hf >= 1 ? 0 : box[1] / (1 - hf) * 100;
+  return (url ? "background-image:url('" + esc(url) + "');" : "") + "background-size:" + bw + "% " + bh + "%;background-position:" + px.toFixed(2) + "% " + py.toFixed(2) + "%";
+}
+function splitMediaHtml(c, ed, withVideo, img) {
+  var sp = splitOf(c, ed), d = srcDims(c);
+  if (withVideo && c.mv) {
+    return '<video id="vid" class="media hidv" playsinline webkit-playsinline preload="auto" src="' + esc(c.mv) + '"></video><canvas id="cv" class="media"></canvas>';
+  }
+  var hc = fitBox(sp.cam.slice(), regionAspect(sp.r, "cam"), d[0], d[1]), hg = fitBox(sp.game.slice(), regionAspect(sp.r, "game"), d[0], d[1]);
+  return '<div class="split-part" style="top:0;height:' + (sp.r * 100).toFixed(2) + "%;" + partStyle(sp.cam, hc, img) + '"></div>' +
+    '<div class="split-part" style="bottom:0;height:' + ((1 - sp.r) * 100).toFixed(2) + "%;" + partStyle(sp.game, hg, img) + '"></div>';
+}
+var posterImgs = {};
+function drawSplit() {
+  var cv = document.getElementById("cv"), c = clipById(S.edit), ed = S.ed;
+  if (!cv || !c || !ed || ed.format !== "split") return;
+  var v = document.getElementById("vid"), src = null, vw = 0, vh = 0;
+  if (v && v.readyState >= 2 && v.videoWidth) { src = v; vw = v.videoWidth; vh = v.videoHeight; }
+  else {
+    var url = imgUrl(c);
+    if (url) {
+      var im = posterImgs[url];
+      if (!im) { im = posterImgs[url] = new Image(); im.onload = drawSplit; im.src = url; }
+      if (im.complete && im.naturalWidth) { src = im; vw = im.naturalWidth; vh = im.naturalHeight; }
+    }
+  }
+  var dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  var x = cv.getContext("2d");
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.fillStyle = "#15101f"; x.fillRect(0, 0, W, H);
+  if (!src) return;
+  var sp = splitOf(c, ed), d = srcDims(c), top = Math.round(H * sp.r);
+  var hc = fitBox(sp.cam, regionAspect(sp.r, "cam"), d[0], d[1]), hg = fitBox(sp.game, regionAspect(sp.r, "game"), d[0], d[1]);
+  x.drawImage(src, sp.cam[0] * vw, sp.cam[1] * vh, sp.cam[2] * vw, hc * vh, 0, 0, W, top);
+  x.drawImage(src, sp.game[0] * vw, sp.game[1] * vh, sp.game[2] * vw, hg * vh, 0, top, W, H - top);
+}
+// шов сдвинули: берём кусок внутри прежней рамки (не захватываем лишнее вокруг вебки)
+function inscribe(box0, a0, a1, d) {
+  var h0 = box0[2] * d[0] / a0 / d[1], cx = box0[0] + box0[2] / 2, cy = box0[1] + h0 / 2;
+  var w = Math.min(box0[2], h0 * d[1] * a1 / d[0]), h = w * d[0] / a1 / d[1];
+  var box = [cx - w / 2, cy - h / 2, w];
+  fitBox(box, a1, d[0], d[1]);
+  return box;
+}
+function splitGestureStart(vp) {
+  var c = clipById(S.edit), sp = splitOf(c, S.ed), rect = vp.getBoundingClientRect();
+  var ids = Object.keys(touches), a = touches[ids[0]], b = touches[ids[1]];
+  var y = (b ? (a.y + b.y) / 2 : a.y) - rect.top, seamY = rect.height * sp.r;
+  var part = !b && Math.abs(y - seamY) < 22 ? "seam" : y < seamY ? "cam" : "game";
+  if (gesture && gesture.split && b) part = gesture.part === "seam" ? "cam" : gesture.part;  // второй палец — щипок той же части
+  var box = part === "seam" ? null : sp[part];
+  gesture = { split: true, part: part, x: b ? (a.x + b.x) / 2 : a.x, y: b ? (a.y + b.y) / 2 : a.y, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0,
+    box: box ? box.slice() : null, cam0: sp.cam.slice(), game0: sp.game.slice(), r: sp.r, top: rect.top, W: rect.width, H: rect.height };
+}
+function splitGestureMove(vp) {
+  var c = clipById(S.edit), sp = splitOf(c, S.ed), g = gesture, d = srcDims(c);
+  var ids = Object.keys(touches), a = touches[ids[0]], b = touches[ids[1]];
+  var x = b ? (a.x + b.x) / 2 : a.x, y = b ? (a.y + b.y) / 2 : a.y;
+  if (g.part === "seam") {
+    sp.r = Math.round(Math.max(0.2, Math.min(0.7, (y - g.top) / g.H)) * 1000) / 1000;
+    var seam = document.getElementById("seam");
+    if (seam) seam.style.top = (sp.r * 100).toFixed(2) + "%";
+    sp.cam = inscribe(g.cam0, regionAspect(g.r, "cam"), regionAspect(sp.r, "cam"), d);
+    sp.game = inscribe(g.game0, regionAspect(g.r, "game"), regionAspect(sp.r, "game"), d);
+  } else {
+    var box = g.box.slice(), aspect = regionAspect(sp.r, g.part), regionH = g.H * (g.part === "cam" ? sp.r : 1 - sp.r);
+    if (b && g.d > 10) {  // щипок: меньше область — крупнее картинка
+      var k = Math.hypot(a.x - b.x, a.y - b.y) / g.d, cx = box[0] + box[2] / 2, hf0 = box[2] * d[0] / aspect / d[1], cy = box[1] + hf0 / 2;
+      box[2] = Math.max(0.03, Math.min(1, g.box[2] / k));
+      var hf1 = box[2] * d[0] / aspect / d[1];
+      box[0] = cx - box[2] / 2; box[1] = cy - hf1 / 2;
+    }
+    var hf = box[2] * d[0] / aspect / d[1];
+    box[0] -= (x - g.x) * box[2] / g.W;
+    box[1] -= (y - g.y) * hf / regionH;
+    fitBox(box, aspect, d[0], d[1]);
+    sp[g.part] = box;
+  }
+  drawSplit();
+}
+
 function refreshFg() {
   var c = clipById(S.edit);
   if (!c || !S.ed) return;
@@ -1270,9 +1416,10 @@ function gestureStart() {
 }
 root.addEventListener("pointerdown", function (e) {
   var vp = e.target.closest && e.target.closest("#vp.drag");
-  if (!vp || e.target.closest("button") || !S.ed || S.ed.format !== "blur") return;
+  if (!vp || e.target.closest("button") || !S.ed || (S.ed.format !== "blur" && S.ed.format !== "split")) return;
   touches[e.pointerId] = { x: e.clientX, y: e.clientY };
   try { vp.setPointerCapture(e.pointerId); } catch (er) {}
+  if (S.ed.format === "split") { splitGestureStart(vp); return; }
   gestureStart();
 });
 root.addEventListener("pointermove", function (e) {
@@ -1280,6 +1427,7 @@ root.addEventListener("pointermove", function (e) {
   touches[e.pointerId] = { x: e.clientX, y: e.clientY };
   var vp = document.getElementById("vp");
   if (!vp) return;
+  if (gesture.split) { splitGestureMove(vp); return; }
   var ids = Object.keys(touches), a = touches[ids[0]], b = touches[ids[1]], W = vp.offsetWidth;
   var x = b ? (a.x + b.x) / 2 : a.x;
   var z = gesture.zoom;
@@ -1293,6 +1441,12 @@ root.addEventListener("pointermove", function (e) {
 function gestureEnd(e) {
   if (!touches[e.pointerId]) return;
   delete touches[e.pointerId];
+  var wasSplit = gesture && gesture.split;
+  if (wasSplit) {
+    var vp = document.getElementById("vp");
+    if (Object.keys(touches).length && vp) splitGestureStart(vp); else { gesture = null; saveEd(); refreshPreview(); }
+    return;
+  }
   gestureStart();
   if (!gesture) saveEd();
 }
@@ -1478,6 +1632,7 @@ function onClick(e) {
     }
     if (act === "ai") { askAi(c, el.dataset.v === "refresh" ? "refresh" : "idea"); return; }
     if (act === "ai-auto") { askAi(c, "auto"); return; }
+    if (act === "split-reset") { ed.split = null; splitOf(c, ed); haptic(); saveEd(); render(); return; }
     if (act === "ai-apply") { applyIdea(c, c.ai, true); haptic(); render(); toast(t("aiApplied")); return; }
     if (act === "ai-title") { ed.text = c.ai.titles[Number(el.dataset.v)] || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "shape-reset") {

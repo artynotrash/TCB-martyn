@@ -14,6 +14,7 @@ from pathlib import Path
 import requests
 
 from .framing import plan_crop, sample_people
+from .webcam import detect_webcam
 
 MAX_PREVIEW_MB = 20  # больше в KV класть не будем
 
@@ -71,6 +72,9 @@ def clip_media(raw: Path, duration: float, moment: tuple[float, float], width: i
                framing_cfg: dict, workdir: Path, name: str) -> tuple[dict, dict]:
     """Для сырого фрагмента → (поля записи клипа, файлы для загрузки {"v": видео, "p": картинка})."""
     extra = {"track": people_track(raw, duration, width, height, framing_cfg)}
+    cam = detect_webcam(str(raw), duration, width, height)  # вебка поверх экрана → формат «Вебка + экран»
+    if cam:
+        extra["cam"] = cam
     files = {
         "v": preview_video(raw, workdir / f"{name}_preview.mp4"),
         "p": poster(raw, workdir / f"{name}_poster.jpg", (moment[0] + moment[1]) / 2),

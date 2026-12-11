@@ -214,7 +214,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   const s = JSON.parse(calls.find((c) => c.url.includes("/dispatches")).body.inputs.settings);
   assert.equal(s.mode, "build");
   assert.equal(s.ui_lang, "ru");
-  assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5,
+  assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5, split: null, cam: null,
     text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, font: "tiktok", pos: "bottom", y: null,
       px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 },
     display: "Lacy", msg: 55 });
@@ -364,4 +364,20 @@ test("keepAlive: answers at once, sends spaces while working, then JSON", async 
   assert.deepEqual(JSON.parse(text), { ok: true, n: 1 });
   const bad = await keepAlive(async () => { throw new Error("boom"); }).json();
   assert.equal(bad.error, "boom");
+});
+
+test("webcam + screen: clip keeps the found webcam, build takes the layout", async () => {
+  const { env, api, calls } = setup();
+  const secret = await sha256hex(`report:${BOT}`);
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job77701", login: "tarik", video_id: "5", vod: true, win: [0, 60], sel: [10, 40], cam: [0, 0.108, 0.231, 0.267] }) }), env, {});
+  assert.deepEqual((await api("clips")).data.clips[0].cam, [0, 0.108, 0.231, 0.267]);
+  const r = await api("build", { id: "job77701", start: 10, end: 40, format: "split",
+    split: { r: 0.9, cam: [0, 0.1, 0.23], game: [0.25, -1, "0.5"] } });
+  assert.equal(r.status, 200);
+  const s = JSON.parse(calls.filter((c) => c.url.includes("/dispatches")).pop().body.inputs.settings);
+  assert.equal(s.build.format, "split");
+  assert.deepEqual(s.build.split, { r: 0.7, cam: [0, 0.1, 0.23], game: [0.25, 0, 0.5] });
+  assert.deepEqual(s.build.cam, [0, 0.108, 0.231, 0.267]);
 });

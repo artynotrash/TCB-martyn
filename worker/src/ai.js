@@ -14,7 +14,7 @@ export const AI_SCHEMA = {
     start: { type: "NUMBER", description: "start of the short, seconds from the beginning of this video" },
     end: { type: "NUMBER", description: "end of the short, seconds from the beginning of this video" },
     titles: { type: "ARRAY", items: { type: "STRING" }, description: "3 on-screen hook titles" },
-    format: { type: "STRING", enum: ["crop", "blur", "wide"] },
+    format: { type: "STRING", enum: ["split", "crop", "blur", "wide"] },
     pos: { type: "STRING", enum: ["top", "middle", "bottom"] },
     what: { type: "STRING", description: "what happens, one sentence" },
     why: { type: "STRING", description: "why this cut works, one short sentence" },
@@ -31,6 +31,7 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo }) {
     clip.title ? `Viewer clip title: "${clip.title}".` : "",
     clip.why ? `Why the bot picked it (chat/volume spike): ${clip.why}.` : "",
     clip.quote ? `Speech near the peak: "${clip.quote}".` : "",
+    clip.cam ? "A webcam overlay was detected on top of the screen / gameplay." : "",
   ].filter(Boolean).join("\n");
   return [
     "You are an expert short-form video editor (TikTok, YouTube Shorts, Reels) who cuts Twitch streams.",
@@ -44,8 +45,10 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo }) {
     "   Never cut in the middle of a sentence. Length 8–45 s is ideal, 3–60 s allowed. If the whole fragment is good, use most of it.",
     `2. Write 3 different on-screen hook titles in ${tl}: max 55 characters, no hashtags, no quotes around them, at most one emoji,`,
     "   make people curious without spoiling the ending, sound like a real clip channel (not clickbait spam). Best one first.",
-    "3. format: 'crop' if what matters is people / a face cam that fits a 9:16 window; 'blur' if important things span the whole",
-    "   width (gameplay, a screen, people far apart); 'wide' only if it must stay 16:9.",
+    "3. format: 'split' if the streamer's webcam is a small overlay on top of a game / desktop / browser (webcam goes on top,",
+    "   the screen below — the standard clip-channel layout); 'crop' if it is IRL or a face cam filling the frame and a 9:16",
+    "   window fits the people; 'blur' if important things span the whole width and there is no webcam overlay;",
+    "   'wide' only if it must stay 16:9.",
     "4. pos: where the title plate goes so it does not cover faces or important action: usually 'top'.",
     `5. what: one sentence in ${ul} about what happens. why: one short sentence in ${ul} on why this cut works.`,
   ].join("\n");
@@ -65,7 +68,7 @@ export function cleanIdea(raw, duration) {
     start: Math.round(start * 10) / 10,
     end: Math.round(end * 10) / 10,
     titles,
-    format: ["crop", "blur", "wide"].includes(r.format) ? r.format : "crop",
+    format: ["split", "crop", "blur", "wide"].includes(r.format) ? r.format : "crop",
     pos: ["top", "middle", "bottom"].includes(r.pos) ? r.pos : "top",
     what: String(r.what || "").slice(0, 300),
     why: String(r.why || "").slice(0, 200),
