@@ -597,3 +597,78 @@ test("Gemini overloaded: waits and retries, then takes another model; failed ref
     ai._timing.sleep = realSleep;
   }
 });
+
+test("cancel from the Now tab: stops the GitHub run, also one still waiting in the queue", async () => {
+  const { env, calls, api } = setup();
+  await api("add", { login: "lacy" });
+  const secret = await sha256hex(`report:${BOT}`);
+  const prog = (body) => worker.fetch(new Request("https://w.example/progress", {
+    method: "POST", headers: { "X-Report-Secret": secret, "content-type": "application/json" }, body: JSON.stringify(body),
+  }), env, {});
+  const prev = globalThis.fetch;
+  let runs = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith("/cancel")) { calls.push({ url: u }); return new Response(null, { status: 202 }); }
+    if (u.includes("/workflows/process.yml/runs")) return Response.json({ workflow_runs: runs });
+    return prev(url, init);
+  };
+  try {
+    // запуск уже идёт и прислал свой номер
+    const a = (await api("run", { login: "lacy", n: 5 })).data.job;
+    await prog({ job_id: a.id, status: "running", run_id: "777", steps: [{ name: "Чат", state: "active" }] });
+    calls.length = 0;
+    const r = await api("job-cancel", { id: a.id });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.job.status, "cancelled");
+    assert.deepEqual(calls.map((c) => c.url), ["https://api.github.com/repos/o/r/actions/runs/777/cancel"]);
+    // поздний отчёт не возвращает задачу в работу
+    await prog({ job_id: a.id, status: "running", run_id: "777" });
+    assert.equal((await api("jobs")).data.jobs.find((j) => j.id === a.id).status, "cancelled");
+
+    // ещё в очереди: номера нет — ищем запуск этого стримера, созданный после задачи
+    const b = (await api("run", { login: "lacy", n: 5 })).data.job;
+    const at = (ms) => new Date(b.created + ms).toISOString();
+    runs = [
+      { id: 1, status: "completed", display_title: "clips: lacy", created_at: at(2000) },
+      { id: 2, status: "queued", display_title: "clips: other", created_at: at(2000) },
+      { id: 3, status: "queued", display_title: "clips: lacy", created_at: at(-60000) },
+      { id: 4, status: "queued", display_title: "clips: lacy", created_at: at(3000) },
+    ];
+    calls.length = 0;
+    assert.equal((await api("job-cancel", { id: b.id })).data.job.status, "cancelled");
+    assert.deepEqual(calls.map((c) => c.url), ["https://api.github.com/repos/o/r/actions/runs/4/cancel"]);
+
+    // запуск ещё не появился: задача помечена, а запуск остановится, как только о себе сообщит
+    const c = (await api("run", { login: "lacy", n: 5 })).data.job;
+    runs = [];
+    calls.length = 0;
+    assert.equal((await api("job-cancel", { id: c.id })).data.job.status, "cancelled");
+    assert.equal(calls.length, 0);
+    assert.equal(await (await prog({ job_id: c.id, status: "running", run_id: "901" })).text(), "cancelled");
+    assert.deepEqual(calls.map((x) => x.url), ["https://api.github.com/repos/o/r/actions/runs/901/cancel"]);
+
+    assert.equal((await api("job-cancel", { id: "nojob123" })).status, 404);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test("clips can be removed in bulk, with their video, poster and words", async () => {
+  const { env, api } = setup();
+  await api("add", { login: "lacy" });
+  const secret = await sha256hex(`report:${BOT}`);
+  for (const id of ["job50001", "job50002", "job50003"]) {
+    await worker.fetch(new Request("https://w.example/clip", {
+      method: "POST", headers: { "X-Report-Secret": secret, "content-type": "application/json" },
+      body: JSON.stringify({ id, login: "lacy", display: "Lacy", kind: "cut", video_id: "1", vod: true, n: 1, win: [0, 60] }),
+    }), env, {});
+    for (const k of ["v", "p", "w"]) await env.STATE.put(`media:${k}:${id}`, "x");
+  }
+  const r = await api("clip-remove", { ids: ["job50001", "job50003", "BAD ID"] });
+  assert.equal(r.data.removed, 2);
+  assert.deepEqual((await api("clips")).data.clips.map((c) => c.id), ["job50002"]);
+  assert.equal(await env.STATE.get("media:v:job50001"), null);
+  assert.equal(await env.STATE.get("media:w:job50003"), null);
+  assert.equal(await env.STATE.get("media:p:job50002"), "x");
+});
