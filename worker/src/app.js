@@ -236,7 +236,7 @@ var TX = {
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
     buildStarted: "Собираю. Готовый клип придёт в чат через 2–5 минут", noVod: "Записи этого стрима больше нет — собрать клип нельзя, только посмотреть в чате.",
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
-    styleTitle: "Стиль плашки", presets: "Готовые", pClassic: "Классика", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
+    styleTitle: "Стиль плашки", presets: "Готовые", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
     outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "ИИ посмотрит клип со звуком и предложит, где резать, заголовок и формат.", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
@@ -281,7 +281,7 @@ var TX = {
     build: "Build clip", building: "Building…", buildAgain: "Build again",
     buildStarted: "Building. The clip will arrive in the bot chat in 2–5 minutes", noVod: "This stream's recording is gone — the clip can't be built, only watched in the chat.",
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
-    styleTitle: "Plate style", presets: "Presets", pClassic: "Classic", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
+    styleTitle: "Plate style", presets: "Presets", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
     outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "AI watches the clip with sound and suggests the cut, a title and the format.", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
@@ -641,7 +641,6 @@ var PLATE = { white: "255,255,255", black: "17,17,17", purple: "138,75,255", yel
 var PRESETS = [
   ["pTikTok", { font: "tiktok", bg: "white", opacity: 100, color: "black", weight: 700, outline: 0, px: 0.45, py: 0.22, rad: 0.32, lh: 1.12 }],
   ["pTikTokOutline", { font: "tiktok", bg: "none", opacity: 100, color: "white", weight: 700, outline: 1 }],
-  ["pClassic", { bg: "white", opacity: 100, color: "black", weight: 700, outline: 0 }],
   ["pDark", { bg: "black", opacity: 75, color: "white", weight: 700, outline: 0 }],
   ["pOutline", { bg: "none", opacity: 100, color: "white", weight: 900, outline: 2 }],
   ["pNeon", { bg: "purple", opacity: 90, color: "white", weight: 900, outline: 0 }],
@@ -1057,6 +1056,15 @@ function shapeRow(k, label) {
   return '<div class="row" style="gap:10px"><span class="lbl" style="min-width:118px">' + label + ' <b id="shv-' + k + '">' + shapeLabel(k, v) + "</b></span>" +
     '<input id="sh-' + k + '" data-shape="' + k + '" type="range" min="0" max="100" step="0.5" value="' + p + '" style="flex:1;--p:' + p + '%"></div>';
 }
+// перерисовать открытое окно, не сбивая прокрутку (окна и строки готовых стилей)
+function redrawSheet() {
+  var sh = layer.querySelector(".sheet"), ch = layer.querySelector(".sheet .chips");
+  var top = sh ? sh.scrollTop : 0, left = ch ? ch.scrollLeft : 0;
+  layer.innerHTML = viewSheet();
+  sh = layer.querySelector(".sheet"); ch = layer.querySelector(".sheet .chips");
+  if (sh) sh.scrollTop = top;
+  if (ch) ch.scrollLeft = left;
+}
 function viewSheet() {
   if (!S.sheet) return "";
   var anim = S.sheetAnim ? " anim" : "";
@@ -1096,7 +1104,7 @@ function render() {
     newVid.parentNode.replaceChild(oldVid, newVid);  // то же видео — не перезагружаем, позиция и звук сохраняются
   } else if (oldVid) oldVid.pause();
   bindPlayer(); syncPlayer();
-  layer.innerHTML = viewSheet();
+  redrawSheet();
   if (S.tab === "list" && !S.open) viewResults();
   window.scrollTo(0, y);
   document.documentElement.lang = LANG;
@@ -1466,7 +1474,7 @@ function onClick(e) {
       var f = el.dataset.f, val = el.dataset.v;
       ed.style[f] = f === "weight" || f === "outline" ? Number(val) : val;
       if (f === "pos") ed.style.y = POS_Y[val];
-      haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
+      haptic(); saveEd(); redrawSheet(); refreshPreview(); return;
     }
     if (act === "ai") { askAi(c, el.dataset.v === "refresh" ? "refresh" : "idea"); return; }
     if (act === "ai-auto") { askAi(c, "auto"); return; }
@@ -1474,11 +1482,11 @@ function onClick(e) {
     if (act === "ai-title") { ed.text = c.ai.titles[Number(el.dataset.v)] || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "shape-reset") {
       Object.keys(SHAPE).forEach(function (k) { ed.style[k] = SHAPE[k][2]; });
-      haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
+      haptic(); saveEd(); redrawSheet(); refreshPreview(); return;
     }
     if (act === "preset") {
       Object.assign(ed.style, PRESETS[Number(el.dataset.v)][1]);
-      haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
+      haptic(); saveEd(); redrawSheet(); refreshPreview(); return;
     }
     if (act === "build") { startBuild(); return; }
     if (act === "clip-remove") {
