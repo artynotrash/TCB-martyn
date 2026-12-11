@@ -17,7 +17,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 <title>Clipper</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;700;900&family=TikTok+Sans:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{--ink:#f2f2f5;--mute:#8b889a;--soft:#a9a4bb;--line:rgba(255,255,255,.06);--acc:#c4a6ff;
   --grad:linear-gradient(135deg,#a974ff 0%,#8a4bff 50%,#6d33e0 100%);
@@ -238,7 +238,7 @@ var TX = {
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
     styleTitle: "Стиль плашки", presets: "Готовые", pClassic: "Классика", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
-    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "ИИ посмотрит клип со звуком и предложит, где резать, заголовок и формат.", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "ИИ посмотрит клип со звуком и предложит, где резать, заголовок и формат.", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
     errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
   },
@@ -283,7 +283,7 @@ var TX = {
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
     styleTitle: "Plate style", presets: "Presets", pClassic: "Classic", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
-    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "AI watches the clip with sound and suggests the cut, a title and the format.", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "AI watches the clip with sound and suggests the cut, a title and the format.", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
     errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
   }
@@ -395,7 +395,7 @@ function api(path, body) {
     body: body ? JSON.stringify(body) : undefined
   }).then(function (r) {
     return r.json().catch(function () { return {}; }).then(function (d) {
-      if (!r.ok) throw new Error(d.error || t("errN") + r.status);
+      if (!r.ok || (d.error && !d.ok)) throw new Error(d.error || t("errN") + r.status);
       return d;
     });
   });
@@ -639,8 +639,10 @@ function clipTile(c) {
 
 var PLATE = { white: "255,255,255", black: "17,17,17", purple: "138,75,255", yellow: "255,210,31", red: "255,59,78" };
 var PRESETS = [
-  ["pClassic", { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0 }],
-  ["pDark", { bg: "black", opacity: 75, color: "white", weight: 800, outline: 0 }],
+  ["pTikTok", { font: "tiktok", bg: "white", opacity: 100, color: "black", weight: 700, outline: 0, px: 0.45, py: 0.22, rad: 0.32, lh: 1.12 }],
+  ["pTikTokOutline", { font: "tiktok", bg: "none", opacity: 100, color: "white", weight: 700, outline: 1 }],
+  ["pClassic", { bg: "white", opacity: 100, color: "black", weight: 700, outline: 0 }],
+  ["pDark", { bg: "black", opacity: 75, color: "white", weight: 700, outline: 0 }],
   ["pOutline", { bg: "none", opacity: 100, color: "white", weight: 900, outline: 2 }],
   ["pNeon", { bg: "purple", opacity: 90, color: "white", weight: 900, outline: 0 }],
   ["pYellow", { bg: "yellow", opacity: 100, color: "black", weight: 900, outline: 0 }]
@@ -648,7 +650,11 @@ var PRESETS = [
 var POS_Y = { top: 0.16, middle: 0.5, bottom: 0.8 };
 // форма плашки (как в plate.py): [меньше, больше, по умолчанию] — поля по бокам и сверху-снизу, закругление, межстрочный
 var SHAPE = { px: [0.2, 3, 0.6], py: [0.05, 1.5, 0.34], rad: [0, 1, 0.38], lh: [0.8, 2.2, 1.22] };
-var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0, pos: "top", y: 0.16, px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 };
+var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 700, outline: 0, pos: "top", y: 0.16, px: 0.6, py: 0.34, rad: 0.38, lh: 1.22, font: "tiktok" };
+var FONT_CSS = { tiktok: "'TikTok Sans'", montserrat: "Montserrat" };
+function fontCss(st) { return FONT_CSS[st.font] || FONT_CSS.tiktok; }
+// толщина: 500 / 700 / 900 (старые 800 → 700)
+function fixWeight(st) { st.weight = st.weight >= 850 ? 900 : st.weight >= 600 ? 700 : 500; if (!FONT_CSS[st.font]) st.font = "tiktok"; }
 function shapeOf(st, k) { var v = st[k]; return v == null || isNaN(v) ? SHAPE[k][2] : v; }
 
 function loadJSON(key, def) {
@@ -667,6 +673,7 @@ function openEditor(id) {
     style: Object.assign({}, DEFAULT_STYLE, loadJSON("plateStyle", {}))
   };
   if (S.ed.style.y == null) S.ed.style.y = POS_Y[S.ed.style.pos] || 0.16;
+  fixWeight(S.ed.style);
   if (S.ed.zoom == null) S.ed.zoom = b.zoom || 1.35;
   if (S.ed.bx == null) S.ed.bx = b.bx == null ? 0.5 : b.bx;
   S.edit = id; S.confirmClipDel = false; S.vt = null;
@@ -703,17 +710,18 @@ function wrapWords(words, maxW) {
   }
   return lines.length <= 2 ? lines : null;
 }
-function fitPlate(txt, weight, w, hgt) {
+function fitPlate(txt, weight, w, hgt, fam) {
+  fam = fam || FONT_CSS.tiktok;
   var vertical = hgt > w;
   var base = vertical ? 0.062 * w : 0.058 * hgt, maxW = w * (vertical ? 0.82 : 0.62);
   var step = base * 2 / 63, words = txt.split(" "), size, lines;
   for (size = base; size >= base * 0.55; size -= step) {
-    measureCtx.font = weight + " " + size.toFixed(2) + "px Montserrat";
+    measureCtx.font = weight + " " + size.toFixed(2) + "px " + fam;
     lines = wrapWords(words, maxW);
     if (lines) return { lines: lines, size: size };
   }
   size += step;
-  measureCtx.font = weight + " " + size.toFixed(2) + "px Montserrat";
+  measureCtx.font = weight + " " + size.toFixed(2) + "px " + fam;
   lines = [""];
   for (var i = 0; i < txt.length; i++) {
     var cur = lines[lines.length - 1];
@@ -726,17 +734,17 @@ function fitPlate(txt, weight, w, hgt) {
 function plateHtml(text, st, w, hgt, sample) {
   var txt = String(text || "").replace(/\s+/g, " ").trim() || (sample ? t("sample") : "");
   if (!txt) return "";
-  var fit = fitPlate(txt, st.weight, w, hgt), size = fit.size;
+  var fit = fitPlate(txt, st.weight, w, hgt, fontCss(st)), size = fit.size;
   var y = (st.y != null ? st.y : POS_Y[st.pos] || 0.16) * 100;
   var bg = st.bg === "none" ? "transparent" : "rgba(" + PLATE[st.bg] + "," + (st.opacity / 100) + ")";
   var stroke = [0, size * 0.06, size * 0.12][st.outline] || 0;
-  measureCtx.font = st.weight + " " + size.toFixed(2) + "px Montserrat";
+  measureCtx.font = st.weight + " " + size.toFixed(2) + "px " + fontCss(st);
   var tw = Math.max.apply(null, fit.lines.map(function (l) { return measureCtx.measureText(l).width; }));
   var lh = shapeOf(st, "lh"), padY = size * shapeOf(st, "py");
   var padX = Math.max(0, Math.min(size * shapeOf(st, "px"), (w * 0.98 - tw) / 2));
   var bw = tw + 2 * padX, bh = size * lh * fit.lines.length + 2 * padY;
   return '<div class="plw" style="top:' + y.toFixed(1) + '%"><span class="pl" style="font-size:' + size.toFixed(1) +
-    "px;line-height:" + lh + ";font-weight:" + st.weight + ";padding:" + padY.toFixed(1) + "px " + padX.toFixed(1) + "px;border-radius:" + (shapeOf(st, "rad") * Math.min(bw, bh) / 2).toFixed(1) +
+    "px;font-family:" + fontCss(st) + ",Inter,sans-serif;line-height:" + lh + ";font-weight:" + st.weight + ";padding:" + padY.toFixed(1) + "px " + padX.toFixed(1) + "px;border-radius:" + (shapeOf(st, "rad") * Math.min(bw, bh) / 2).toFixed(1) +
     "px;background:" + bg + ";color:rgb(" + PLATE[st.color] + ");text-shadow:" + strokeShadow(stroke, contrastRgb(st.color)) + '">' + fit.lines.map(esc).join("<br>") + "</span></div>";
 }
 
@@ -1012,9 +1020,9 @@ function styleSheet() {
   };
   var presets = '<div class="chips">' + PRESETS.map(function (p, i) {
     var s = Object.assign({}, st, p[1]);
-    var on = ["bg", "color", "weight", "outline"].every(function (k) { return st[k] === s[k]; }) && (s.bg === "none" || st.opacity === s.opacity);
+    var on = Object.keys(p[1]).every(function (k) { return k === "opacity" && s.bg === "none" || st[k] === p[1][k]; });
     var bg = s.bg === "none" ? "transparent" : "rgba(" + PLATE[s.bg] + "," + s.opacity / 100 + ")";
-    return '<button class="pre' + (on ? " on" : "") + '" style="flex:none;padding:0 12px" data-act="preset" data-v="' + i + '"><span style="font-family:Montserrat,sans-serif;font-size:13px;font-weight:' + s.weight +
+    return '<button class="pre' + (on ? " on" : "") + '" style="flex:none;padding:0 12px" data-act="preset" data-v="' + i + '"><span style="font-family:' + fontCss(s) + ',sans-serif;font-size:13px;font-weight:' + s.weight +
       ";padding:4px 8px;border-radius:6px;background:" + bg + ";color:rgb(" + PLATE[s.color] + ");text-shadow:" + strokeShadow([0, .8, 1.5][s.outline], contrastRgb(s.color)) + ';white-space:nowrap">' + t(p[0]) + "</span></button>";
   }).join("") + "</div>";
   return '<div class="sheet" role="dialog" aria-label="' + t("styleTitle") + '">' +
@@ -1024,9 +1032,11 @@ function styleSheet() {
     opt(t("plate"), sw("bg", ["white", "black", "purple", "yellow", "red"], true)) +
     opt(t("opacity") + ' · <b id="opv">' + st.opacity + "%</b>", '<input id="opacity" type="range" min="0" max="100" step="5" value="' + st.opacity + '" style="--p:' + st.opacity + '%"' + (st.bg === "none" ? " disabled" : "") + ">") +
     opt(t("textColor"), sw("color", ["white", "black", "yellow", "purple", "red"])) +
-    opt(t("weight"), seg("weight", [[500, '<span style="font:500 17px Montserrat,sans-serif">Aa</span><small>' + t("wN") + "</small>"],
-      [800, '<span style="font:800 17px Montserrat,sans-serif">Aa</span><small>' + t("wB") + "</small>"],
-      [900, '<span style="font:900 17px Montserrat,sans-serif">Aa</span><small>' + t("wX") + "</small>"]], "two")) +
+    opt(t("font"), seg("font", [["tiktok", '<span style="font:700 15px ' + FONT_CSS.tiktok + ',sans-serif">TikTok Sans</span>'],
+      ["montserrat", '<span style="font:700 15px Montserrat,sans-serif">Montserrat</span>']])) +
+    opt(t("weight"), seg("weight", [[500, '<span style="font:500 17px ' + fontCss(st) + ',sans-serif">Aa</span><small>' + t("wN") + "</small>"],
+      [700, '<span style="font:700 17px ' + fontCss(st) + ',sans-serif">Aa</span><small>' + t("wB") + "</small>"],
+      [900, '<span style="font:900 17px ' + fontCss(st) + ',sans-serif">Aa</span><small>' + t("wX") + "</small>"]], "two")) +
     opt(t("outline"), seg("outline", [[0, t("o0")], [1, t("o1")], [2, t("o2")]])) +
     opt(t("position") + ' · <b id="posv">' + Math.round(st.y * 100) + "%</b>", seg("pos", [["top", t("pTop")], ["middle", t("pMid")], ["bottom", t("pBot")]]) +
       '<input id="posy" type="range" min="5" max="95" step="1" value="' + Math.round(st.y * 100) + '" style="--p:' + ((st.y * 100 - 5) / 90 * 100).toFixed(0) + '%">') +
@@ -1512,7 +1522,9 @@ if (tg) {
 // шрифт плашки нужен для точного переноса строк в превью
 try {
   if (document.fonts) {
-    Promise.all([500, 800, 900].map(function (w) { return document.fonts.load(w + " 20px Montserrat"); })).then(function () { refreshPreview(); });
+    Promise.all([500, 700, 900].map(function (w) {
+      return Promise.all([document.fonts.load(w + " 20px Montserrat"), document.fonts.load(w + " 20px 'TikTok Sans'")]);
+    })).then(function () { refreshPreview(); });
   }
 } catch (e) {}
 if (!INIT) {

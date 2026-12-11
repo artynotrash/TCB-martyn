@@ -753,13 +753,15 @@ const PLATE_SHAPE = { px: [0.2, 3, 0.6], py: [0.05, 1.5, 0.34], rad: [0, 1, 0.38
 
 export function cleanStyle(st) {
   const s = st || {};
-  const w = [500, 800, 900].includes(Number(s.weight)) ? Number(s.weight) : 800;
+  const nw = Number.isFinite(Number(s.weight)) ? Number(s.weight) : 700;
+  const w = [500, 700, 900].reduce((a, b) => (Math.abs(b - nw) < Math.abs(a - nw) ? b : a));
   return {
     bg: PLATE_BG.includes(s.bg) ? s.bg : "white",
     opacity: Math.max(0, Math.min(100, Math.round(num(s.opacity ?? 100)))),
     color: PLATE_COLORS.includes(s.color) ? s.color : "black",
     weight: w,
     outline: Math.max(0, Math.min(2, Math.round(num(s.outline)))),
+    font: ["tiktok", "montserrat"].includes(s.font) ? s.font : "tiktok",
     pos: ["top", "middle", "bottom"].includes(s.pos) ? s.pos : "top",
     y: Number.isFinite(Number(s.y)) && s.y !== null && s.y !== "" ? Math.max(0.05, Math.min(0.95, Number(s.y))) : null,
     ...Object.fromEntries(Object.entries(PLATE_SHAPE).map(([k, [lo, hi, d]]) => {
@@ -907,6 +909,27 @@ export async function verifyInitData(initData, botToken, nowSec = Math.floor(Dat
   } catch {
     return null;
   }
+}
+
+// Долгий ответ: сразу 200, пробелы раз в 3 с, пока work() не вернёт объект; ошибки — в поле error.
+export function keepAlive(work, everyMs = 3000) {
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  const enc = new TextEncoder();
+  w.write(enc.encode(" ")).catch(() => {});
+  const timer = setInterval(() => { w.write(enc.encode(" ")).catch(() => {}); }, everyMs);
+  (async () => {
+    let out;
+    try {
+      out = await work();
+    } catch (e) {
+      out = { error: String((e && e.message) || e).slice(0, 200) };
+    }
+    clearInterval(timer);
+    await w.write(enc.encode(JSON.stringify(out))).catch(() => {});
+    await w.close().catch(() => {});
+  })();
+  return new Response(readable, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
 function json(data, status = 200) {
@@ -1076,29 +1099,33 @@ async function handleApi(request, env, url) {
     const c = (await loadClips(env)).find((x) => x.id === String(body.id));
     if (!c) return json({ error: t("api_no_clip") }, 404);
     if (c.ai && !body.refresh) return json({ ok: true, ai: c.ai });
-    const video = c.pv ? await env.STATE.get(`media:v:${c.id}`, "arrayBuffer") : null;
-    const off = video ? c.pv_off || 0 : 0;
-    const duration = Math.max(3, c.win[1] - c.win[0] - off);
     const s = streamers[c.login] && streamers[c.login].settings;
-    let idea;
-    try {
-      idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang });
-    } catch (e) {
-      console.error("ai", e && e.message);
-      const limit = e && (e.status === 429 || /quota|rate/i.test(e.message || ""));
-      return json({ error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 160)}` }, limit ? 429 : 502);
-    }
-    // время из ИИ (от начала превью) → время записи стрима
-    const ai = {
-      ...idea, start: Math.round((c.win[0] + off + idea.start) * 100) / 100, end: Math.round((c.win[0] + off + idea.end) * 100) / 100, at: Date.now(),
-    };
-    const fresh = await loadClips(env);
-    const i = fresh.findIndex((x) => x.id === c.id);
-    if (i >= 0) {
-      fresh[i].ai = ai;
-      await env.STATE.put("clips", JSON.stringify(fresh));
-    }
-    return json({ ok: true, ai });
+    // Gemini думает до минуты и дольше, а телефон рвёт запрос без ответа примерно через 60 с.
+    // Поэтому ответ начинается сразу и каждые 3 с получает пробел (JSON их пропускает), а в конце — сам результат.
+    return keepAlive(async () => {
+      const video = c.pv ? await env.STATE.get(`media:v:${c.id}`, "arrayBuffer") : null;
+      const off = video ? c.pv_off || 0 : 0;
+      const duration = Math.max(3, c.win[1] - c.win[0] - off);
+      let idea;
+      try {
+        idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang });
+      } catch (e) {
+        console.error("ai", e && e.message);
+        const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
+        return { error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}` };
+      }
+      // время из ИИ (от начала превью) → время записи стрима
+      const ai = {
+        ...idea, start: Math.round((c.win[0] + off + idea.start) * 100) / 100, end: Math.round((c.win[0] + off + idea.end) * 100) / 100, at: Date.now(),
+      };
+      const fresh = await loadClips(env);
+      const i = fresh.findIndex((x) => x.id === c.id);
+      if (i >= 0) {
+        fresh[i].ai = ai;
+        await env.STATE.put("clips", JSON.stringify(fresh));
+      }
+      return { ok: true, ai };
+    });
   }
 
   if (path === "build") {

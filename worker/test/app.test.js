@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import worker, { verifyInitData, cleanSettings, sha256hex } from "../src/index.js";
+import worker, { verifyInitData, cleanSettings, sha256hex, keepAlive } from "../src/index.js";
 
 const BOT = "123:abc";
 
@@ -215,7 +215,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal(s.mode, "build");
   assert.equal(s.ui_lang, "ru");
   assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5,
-    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom", y: null,
+    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, font: "tiktok", pos: "bottom", y: null,
       px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 },
     display: "Lacy", msg: 55 });
 
@@ -302,6 +302,7 @@ test("clip previews: upload from Actions, signed links, video with ranges", asyn
 test("AI idea: video goes to Gemini, answer is cleaned, mapped to stream time and cached", async () => {
   const { env, api } = setup();
   assert.equal((await api("ai", { id: "job12301" })).status, 400, "без ключа — понятная ошибка");
+  assert.equal((await api("ai", { id: "zzz" })).status, 400);
   env.GEMINI_API_KEY = "gk";
   const secret = await sha256hex(`report:${BOT}`);
   await worker.fetch(new Request("https://w.example/media?id=job12301&kind=v", {
@@ -348,9 +349,19 @@ test("AI idea: video goes to Gemini, answer is cleaned, mapped to stream time an
       : String(url).includes("/upload/") ? new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/up/1" } })
       : String(url).endsWith("/up/1") ? Response.json({ file: { name: "files/f1", uri: "u", state: "ACTIVE" } }) : prev(url, init);
     const lim = await api("ai", { id: "job12301", refresh: true });
-    assert.equal(lim.status, 429);
+    assert.equal(lim.status, 200, "ответ потоком: ошибка внутри JSON");
     assert.match(lim.data.error, /Gemini/);
   } finally {
     globalThis.fetch = prev;
   }
+});
+
+test("keepAlive: answers at once, sends spaces while working, then JSON", async () => {
+  const r = keepAlive(() => new Promise((ok) => setTimeout(() => ok({ ok: true, n: 1 }), 120)), 30);
+  assert.equal(r.status, 200);
+  const text = await r.text();
+  assert.match(text, /^ {3,}\{/);
+  assert.deepEqual(JSON.parse(text), { ok: true, n: 1 });
+  const bad = await keepAlive(async () => { throw new Error("boom"); }).json();
+  assert.equal(bad.error, "boom");
 });

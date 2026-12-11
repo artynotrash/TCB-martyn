@@ -94,7 +94,7 @@ async function uploadVideo(env, bytes) {
   if (!up.ok || !f) throw new Error(`upload ${up.status}`);
   // видео сначала обрабатывается — ждём, пока станет ACTIVE (обычно несколько секунд)
   let file = f;
-  for (let i = 0; i < 20 && file.state === "PROCESSING"; i++) {
+  for (let i = 0; i < 40 && file.state === "PROCESSING"; i++) {
     await new Promise((r) => setTimeout(r, 1500));
     const g = await fetch(`${API}/v1beta/${file.name}`, { headers: key });
     file = await g.json().catch(() => file);
@@ -106,7 +106,8 @@ async function uploadVideo(env, bytes) {
 async function generate(env, parts) {
   const body = JSON.stringify({
     contents: [{ role: "user", parts }],
-    generationConfig: { responseMimeType: "application/json", responseSchema: AI_SCHEMA, temperature: 0.7 },
+    // низкое разрешение кадров: быстрее и дешевле, для монтажа хватает
+    generationConfig: { responseMimeType: "application/json", responseSchema: AI_SCHEMA, temperature: 0.7, mediaResolution: "MEDIA_RESOLUTION_LOW" },
   });
   let last = "";
   const models = env.GEMINI_MODEL ? [env.GEMINI_MODEL, ...MODELS] : MODELS;
