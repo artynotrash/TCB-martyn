@@ -22,7 +22,7 @@ import requests
 
 from .config import load_config, streamer_settings
 from .detect import (Candidate, Event, Moment, chat_events, loudness_events, loudness_series,
-                     merge_candidates, select_viewer_clips, viewer_clip_events)
+                     merge_candidates, select_viewer_clips)
 from .framing import plan_crop, sample_people
 from .render import probe, render_vertical
 from .speech import Transcriber, snap_bounds, transcript_text
@@ -167,29 +167,32 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
     progress.plan(["Ищу последний стрим"])
     progress.step(0)
     stream, has_vod = tw.last_stream(user["id"], clip_cfg.get("no_vod_lookback_hours", 48))
-    clips = tw.clips(user["id"], stream.started, stream.ended)
 
     if settings.get("mode") == "top":
+        clips = tw.clips(user["id"], stream.started, stream.ended)
         # /topN и кнопка «Топ»: только клипы зрителей этого стрима, по просмотрам.
         # Стрим не помечаем обработанным — автозапуск всё равно сделает полную нарезку.
         sent = process_top(tg, display, stream, has_vod, clips, settings, config, workdir, progress)
         report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, sent, None)
         return sent
 
-    sent, video_id = 0, None
+    # Нарезка (кнопка «Нарезать», /run, автозапуск): свои моменты из записи по чату,
+    # громкости и речи. Клипы зрителей тут не учитываются — для них есть «Топ».
+    vod_url = None
     if has_vod:
         try:
             vod_url = vod_stream_url(stream.video_id)
         except Exception as e:  # noqa: BLE001 — запись только для подписчиков, удалена и т. п.
             print("VOD недоступен:", e)
-            vod_url = None
-            has_vod = False
-        if vod_url:
-            sent = process_vod(tg, display, stream, clips, vod_url, settings, config, workdir, progress)
-            video_id = stream.video_id
-    if not has_vod:
-        sent = process_clips_only(tg, display, stream, clips, settings, config, workdir, progress)
-    report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, sent, video_id)
+    if not vod_url:
+        tg.message(f"🎬 <b>{esc(display)}</b>: записи последнего стрима нет (удалена, только для подписчиков "
+                   "или стримы не сохраняются) — нарезать нечего.\n"
+                   "Топ клипов зрителей работает и без записи.")
+        progress.finish(0, 0, "записи стрима нет")
+        report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, 0, None)
+        return 0
+    sent = process_vod(tg, display, stream, vod_url, settings, config, workdir, progress)
+    report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, sent, stream.video_id)
     return sent
 
 
@@ -201,15 +204,13 @@ def vod_link(video_id: str, seconds: float) -> str:
     return f'<a href="https://www.twitch.tv/videos/{video_id}?t={t}">VOD {t}</a>'
 
 
-def find_candidates(tg: Telegram, stream, clips: list[dict], settings: dict, config: dict,
+def find_candidates(tg: Telegram, stream, settings: dict, config: dict,
                     workdir: Path, progress: Progress = NO_PROGRESS) -> tuple[list[Candidate], list[str]]:
     """Собирает события всех сигналов и возвращает кандидатов + заметки о том, что не сработало."""
     weights = config.get("signals", {})
     duration = (stream.ended - stream.started).total_seconds()
     events: list[Event] = []
     notes: list[str] = []
-
-    events += viewer_clip_events(clips, stream.video_id, float(weights.get("viewer_clips", 3.0)))
 
     progress.step(1, detail="скачиваю сообщения")
     t0 = time.time()
@@ -247,16 +248,18 @@ def find_candidates(tg: Telegram, stream, clips: list[dict], settings: dict, con
     return candidates, notes
 
 
-def process_vod(tg: Telegram, display: str, stream, clips: list[dict], vod_url: str, settings: dict,
+def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict,
                 config: dict, workdir: Path, progress: Progress = NO_PROGRESS) -> int:
+    """Свои моменты из записи. Автозапуск (mode=auto) шлёт только сырые горизонтальные
+    фрагменты; ручная нарезка — вертикальный клип + сырой фрагмент к каждому."""
     when = stream.started.strftime("%d.%m %H:%M UTC")
-    horizontal = settings.get("layout") == "original"
+    raw_only = settings.get("mode") == "auto"
     tg.message(f'🎬 <b>{esc(display)}</b> — стрим от {when}: <a href="{stream.vod_url}">{esc(stream.title)}</a>\n'
-               "Ищу моменты по клипам зрителей, чату и громкости. Это займёт 10–30 минут.")
+               "Ищу моменты по чату, громкости и речи. Это займёт 10–30 минут.")
 
     progress.plan(["Стрим найден", "Чат", "Громкость", "Моменты", "Нарезка и отправка"])
-    progress.steps[0]["detail"] = f"{stream.title[:60]} · {len(clips)} клипов зрителей"
-    candidates, notes = find_candidates(tg, stream, clips, settings, config, workdir, progress)
+    progress.steps[0]["detail"] = stream.title[:80]
+    candidates, notes = find_candidates(tg, stream, settings, config, workdir, progress)
     top = candidates[: settings["max_clips"]]
     progress.step(3, "done", detail=f"найдено {len(candidates)}, беру топ-{len(top)}")
     if not top:
@@ -265,7 +268,7 @@ def process_vod(tg: Telegram, display: str, stream, clips: list[dict], vod_url: 
                    + (f"\n⚠️ {'; '.join(notes)}" if notes else ""))
         return 0
     info = probe(vod_url)
-    fmt = "горизонтально" if horizontal else "вертикально + сырой фрагмент"
+    fmt = "сырые фрагменты, горизонтально" if raw_only else "вертикально + сырой фрагмент"
     tg.message(f"Нашёл {len(candidates)} моментов, присылаю топ-{len(top)} ({fmt})."
                + (f"\n⚠️ {'; '.join(notes)}" if notes else ""))
 
@@ -278,7 +281,8 @@ def process_vod(tg: Telegram, display: str, stream, clips: list[dict], vod_url: 
 
     sent = 0
     for idx, c in enumerate(top, 1):
-        progress.step(4, detail=f"клип {idx} из {len(top)} · речь, рамка, рендер", pct=100 * (idx - 1) / len(top))
+        what = "речь, рендер" if raw_only else "речь, рамка, рендер"
+        progress.step(4, detail=f"клип {idx} из {len(top)} · {what}", pct=100 * (idx - 1) / len(top))
         try:
             # 1. Речь вокруг момента → границы на паузах
             words = []
@@ -289,41 +293,39 @@ def process_vod(tg: Telegram, display: str, stream, clips: list[dict], vod_url: 
             start, end = snap_bounds(c.start, c.end, words, min_len, max_len, speech_cfg)
             dur = end - start
 
-            # 2. Рамка по людям (только для вертикали с рамкой)
-            plan = None
-            layout = settings.get("layout", "crop")
-            if layout == "crop":
-                try:
-                    samples = sample_people(vod_url, start, dur, info["width"], info["height"])
-                    plan = plan_crop(samples, info["width"], info["height"], framing_cfg)
-                except Exception:  # noqa: BLE001 — без детектора рамка по центру
-                    traceback.print_exc()
-
-            # 3. Готовый клип
-            out = workdir / f"{idx:02d}_clip.mp4"
-            render_vertical(vod_url, out, start, dur, layout, render_cfg, crop_plan=plan, info=info)
             lines = [f"<b>#{idx}/{len(top)} · {esc(display)}</b> · ⭐ {c.score:.1f}",
                      f"📍 {vod_link(stream.video_id, start)} · ⏱ {dur:.0f} с",
                      f"📈 {esc(c.describe())}"]
             said = transcript_text(words, start, end)
             if said:
                 lines.append(f"💬 «{esc(said)}»")
-            if c.clip:
-                lines.append(f'🔗 <a href="{c.clip["url"]}">клип зрителей</a>')
-            if plan is not None and plan.check_frame:
-                lines.append("⚠️ проверь кадр: люди не поместились в рамку")
-            dims = probe(out)
-            tg.video(out, "\n".join(lines), width=dims["width"], height=dims["height"], duration=dur)
 
-            # 4. Сырой фрагмент: те же границы ±15 с, горизонтально
-            if not horizontal:
-                raw_start = max(0.0, start - raw_pad)
-                raw_dur = (end + raw_pad) - raw_start
-                raw = workdir / f"{idx:02d}_raw.mp4"
-                render_vertical(vod_url, raw, raw_start, raw_dur, "original", render_cfg, info=info)
-                rd = probe(raw)
-                tg.video(raw, f"#{idx} · сырой фрагмент (±{raw_pad:.0f} с) · {vod_link(stream.video_id, raw_start)}",
-                         width=rd["width"], height=rd["height"], duration=raw_dur)
+            # 2. Вертикальный клип (только при ручной нарезке)
+            if not raw_only:
+                plan = None
+                layout = settings.get("layout", "crop")
+                if layout == "crop":
+                    try:  # рамка по людям; без детектора — по центру
+                        samples = sample_people(vod_url, start, dur, info["width"], info["height"])
+                        plan = plan_crop(samples, info["width"], info["height"], framing_cfg)
+                    except Exception:  # noqa: BLE001
+                        traceback.print_exc()
+                out = workdir / f"{idx:02d}_clip.mp4"
+                render_vertical(vod_url, out, start, dur, layout, render_cfg, crop_plan=plan, info=info)
+                if plan is not None and plan.check_frame:
+                    lines.append("⚠️ проверь кадр: люди не поместились в рамку")
+                dims = probe(out)
+                tg.video(out, "\n".join(lines), width=dims["width"], height=dims["height"], duration=dur)
+
+            # 3. Сырой фрагмент: те же границы ±15 с, горизонтально, как в стриме
+            raw_start = max(0.0, start - raw_pad)
+            raw_dur = (end + raw_pad) - raw_start
+            raw = workdir / f"{idx:02d}_raw.mp4"
+            render_vertical(vod_url, raw, raw_start, raw_dur, "original", render_cfg, info=info)
+            rd = probe(raw)
+            raw_caption = ("\n".join(lines) + f"\n✂️ сырой фрагмент ±{raw_pad:.0f} с" if raw_only else
+                           f"#{idx} · сырой фрагмент (±{raw_pad:.0f} с) · {vod_link(stream.video_id, raw_start)}")
+            tg.video(raw, raw_caption, width=rd["width"], height=rd["height"], duration=raw_dur)
             sent += 1
         except Exception as e:  # noqa: BLE001 — один сломанный момент не останавливает остальные
             traceback.print_exc()
@@ -332,30 +334,6 @@ def process_vod(tg: Telegram, display: str, stream, clips: list[dict], vod_url: 
     tg.message(f"✅ {esc(display)}: готово, отправлено {sent} из {len(top)}.")
     progress.finish(sent, len(top), f"отправлено {sent} из {len(top)}")
     return sent
-
-
-# ---------------------------------------------------------------------------
-# Записи нет: только клипы зрителей (как на этапе 1)
-
-def process_clips_only(tg: Telegram, display: str, stream, clips: list[dict], settings: dict,
-                       config: dict, workdir: Path, progress: Progress = NO_PROGRESS) -> int:
-    clip_cfg = config.get("clips", {})
-    moments = select_viewer_clips(clips, settings, clip_cfg.get("merge_window_sec", 30))
-    progress.plan(["Клипы зрителей", "Нарезка и отправка"])
-    progress.step(0, "done", detail=f"записи нет · клипов: {len(clips)}, беру {len(moments)}")
-    head = (f"🎬 <b>{esc(display)}</b> — запись (VOD) недоступна: удалена, только для подписчиков "
-            f"или стримы не сохраняются. Работаю только по клипам зрителей за последние "
-            f"{clip_cfg.get('no_vod_lookback_hours', 48)} ч.")
-    if not moments:
-        tg.message(head + f"\n\nКлипов зрителей длиннее {settings['min_len']} с не нашлось "
-                          f"(всего клипов: {len(clips)}).")
-        progress.finish(0, 0, "подходящих клипов нет")
-        return 0
-    fmt = "в горизонтальном формате" if settings.get("layout") == "original" else "в вертикальном формате"
-    tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} {fmt}.")
-
-    return send_viewer_moments(tg, display, moments, settings.get("layout", "crop"),
-                               config.get("render", {}), workdir, progress, 1)
 
 
 # ---------------------------------------------------------------------------

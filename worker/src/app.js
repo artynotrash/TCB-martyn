@@ -108,8 +108,10 @@ var tg = window.Telegram && window.Telegram.WebApp;
 var INIT = (tg && tg.initData) || "";
 var CRON_MINUTE = 23;
 var LANGS = ["en", "ru", "es", "de", "fr", "pt"];
-var S = { tab: "list", streamers: [], jobs: [], stats: {}, open: null, q: "", results: [], sheet: null, topN: 5,
+var MAX_CUT = 30;
+var S = { tab: "list", streamers: [], jobs: [], stats: {}, open: null, q: "", results: [], sheet: null, sheetKind: "top", topN: 5, runN: "8",
   loading: true, error: "", history: {}, confirmDel: false, pending: {} };
+try { S.runN = localStorage.getItem("cutN") || "8"; } catch (e) {}
 var root = document.getElementById("root");
 var layer = document.getElementById("layer");
 
@@ -264,13 +266,14 @@ function viewStreamer() {
   var c = s.settings;
   var steppers = [
     ["min_len", "Клип от", "минимальная длина", c.min_len + " с", 5],
-    ["max_len", "Клип до", "максимальная длина", c.max_len + " с", 5],
-    ["max_clips", "Клипов за стрим", "плюс сырой фрагмент к каждому", String(c.max_clips), 1]
+    ["max_len", "Клип до", "максимальная длина", c.max_len + " с", 5]
   ];
   var h = '<div style="display:flex;align-items:center;gap:14px">' + av(s.avatar, s.display, 64, "rgba(169,116,255,.55)") +
     (s.live ? '<span class="live">LIVE</span>' : "") + "</span>" +
     '<div class="col"><h1 style="font-size:24px">' + esc(s.display) + '</h1><a href="https://twitch.tv/' + esc(s.login) + '" data-act="link" style="font-size:14px">twitch.tv/' + esc(s.login) + "</a></div>" +
     toggle(s.enabled, s.login) + "</div>" + runButtons(s, true) +
+    '<p style="margin:-6px 2px 0;font-size:13px;line-height:1.45;color:var(--mute)">Авто: после стрима сам пришлю 10 сырых фрагментов — горизонтально, как в стриме.' +
+    (s.enabled ? "" : " Сейчас выключено.") + "</p>" +
     '<section class="card" style="padding:4px 14px;display:flex;flex-direction:column">';
   steppers.forEach(function (st) {
     h += '<div class="stepper"><span class="col"><span style="font-size:15px;font-weight:500">' + st[1] + '</span><span style="font-size:12px;color:var(--mute)">' + st[2] + "</span></span>" +
@@ -313,7 +316,8 @@ function stepsHtml(j) {
   }).join("");
 }
 function jobKind(j) {
-  var w = j.mode === "top" ? "Топ-" + j.n + " клипов зрителей" : "Нарезка";
+  var w = j.mode === "top" ? "Топ-" + j.n + " клипов зрителей" :
+    j.raw ? j.n + " сырых фрагментов" : "Нарезка" + (j.n ? " · " + j.n + " " + word(j.n) : "");
   return w + " · " + ({ auto: "автозапуск", app: "из приложения", bot: "командой" }[j.trigger] || "");
 }
 function viewNow() {
@@ -352,18 +356,35 @@ function viewTabs() {
     '<button class="tab' + (S.tab === "now" ? " on" : "") + '" data-act="tab" data-v="now">' + I.clock + "Сейчас" + (n ? '<span class="badge">' + n + "</span>" : "") + "</button></nav>";
 }
 
+function sheetHead(s, title, text) {
+  return '<span style="align-self:center;width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.2)"></span>' +
+    '<div class="row">' + av(s.avatar, s.display, 44, "rgba(169,116,255,.55)") + "</span>" +
+    '<span class="col"><span style="font-size:18px;font-weight:700">' + title + '</span><span class="meta" style="color:var(--soft)">' + esc(s.display) + " · последний стрим</span></span>" +
+    '<button class="sq" style="border:0;border-radius:50%;background:rgba(255,255,255,.06);color:var(--soft)" aria-label="Закрыть" data-act="close">' + I.x + "</button></div>" +
+    '<p style="margin:0;font-size:14px;line-height:1.5;color:var(--soft)">' + text + "</p>";
+}
+function cutLabel() {
+  var n = Number(S.runN);
+  return n >= 1 && n <= MAX_CUT && n === Math.round(n) ? "Нарезать " + n + " " + word(n) : "Введите число от 1 до " + MAX_CUT;
+}
 function viewSheet() {
   if (!S.sheet) return "";
   var s = byLogin(S.sheet);
   if (!s) return "";
   var anim = S.sheetAnim ? " anim" : "";
   S.sheetAnim = false;
-  return '<div class="shade' + anim + '"><button style="flex:1;background:none;border:0" aria-label="Закрыть" data-act="close"></button>' +
-    '<div class="sheet" role="dialog" aria-label="Топ клипов от зрителей"><span style="align-self:center;width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.2)"></span>' +
-    '<div class="row">' + av(s.avatar, s.display, 44, "rgba(169,116,255,.55)") + "</span>" +
-    '<span class="col"><span style="font-size:18px;font-weight:700">Топ клипов от зрителей</span><span class="meta" style="color:var(--soft)">' + esc(s.display) + " · последний стрим</span></span>" +
-    '<button class="sq" style="border:0;border-radius:50%;background:rgba(255,255,255,.06);color:var(--soft)" aria-label="Закрыть" data-act="close">' + I.x + "</button></div>" +
-    '<p style="margin:0;font-size:14px;line-height:1.5;color:var(--soft)">Самые просматриваемые клипы, которые зрители сделали на стриме. Режу их из записи: горизонтально 16:9 и без титров.</p>' +
+  var h = '<div class="shade' + anim + '"><button style="flex:1;background:none;border:0" aria-label="Закрыть" data-act="close"></button>';
+  if (S.sheetKind === "run") {
+    return h + '<div class="sheet" role="dialog" aria-label="Нарезка">' +
+      sheetHead(s, "Нарезка", "Ищу лучшие моменты в записи по чату, громкости и речи — клипы зрителей не учитываю. К каждому моменту — вертикальный клип и сырой фрагмент.") +
+      '<label for="cutn" style="font-size:13px;color:var(--mute);margin-bottom:-8px">Сколько клипов нужно — от 1 до ' + MAX_CUT + "</label>" +
+      '<div class="row" style="gap:8px"><button class="sq ghost" style="width:56px;height:56px;border-radius:16px" aria-label="Меньше" data-act="cut-step" data-d="-1">' + I.minus + "</button>" +
+      '<input id="cutn" type="number" inputmode="numeric" pattern="[0-9]*" min="1" max="' + MAX_CUT + '" value="' + esc(S.runN) + '" style="flex:1;height:56px;border-radius:16px;border:1px solid rgba(169,116,255,.55);background:rgba(138,75,255,.1);color:var(--ink);font:inherit;font-size:26px;font-weight:700;text-align:center;outline:none;font-variant-numeric:tabular-nums;box-shadow:0 0 20px rgba(138,75,255,.2)">' +
+      '<button class="sq ghost" style="width:56px;height:56px;border-radius:16px" aria-label="Больше" data-act="cut-step" data-d="1">' + I.plus + "</button></div>" +
+      '<button id="cutgo" class="btn pri" style="height:52px;border-radius:16px;font-size:16px" data-act="cut-go">' + I.play + cutLabel() + "</button></div></div>";
+  }
+  return h + '<div class="sheet" role="dialog" aria-label="Топ клипов от зрителей">' +
+    sheetHead(s, "Топ клипов от зрителей", "Самые просматриваемые клипы, которые зрители сделали на стриме. Режу их из записи: горизонтально 16:9 и без титров.") +
     '<div class="nums" role="radiogroup" aria-label="Сколько клипов">' + [3, 5, 7, 10].map(function (n) {
       return '<button class="num' + (S.topN === n ? " on" : "") + '" role="radio" aria-checked="' + (S.topN === n) + '" data-act="n" data-v="' + n + '"><b>' + n + "</b><span>" + word(n) + "</span></button>";
     }).join("") + "</div>" +
@@ -430,7 +451,7 @@ function startRun(login, mode, n) {
   api("run", { login: login, mode: mode, n: n }).then(function (d) {
     S.jobs = [d.job].concat(S.jobs);
     S.stats.runs = (S.stats.runs || 0) + 1;
-    toast(mode === "top" ? "Запустил топ-" + n + ". Клипы придут в чат с ботом" : "Запустил нарезку. Клипы придут в чат с ботом");
+    toast(mode === "top" ? "Запустил топ-" + n + ". Клипы придут в чат с ботом" : "Запустил нарезку " + n + " " + word(n) + ". Придут в чат с ботом");
     render(); schedule();
   }).catch(fail).then(function () { delete S.pending[key]; });
 }
@@ -448,6 +469,15 @@ root.addEventListener("input", function (e) {
       if (seq === searchSeq) { S.results = d.results; viewResults(); }
     }).catch(function () {});
   }, 350);
+});
+layer.addEventListener("input", function (e) {
+  if (e.target.id !== "cutn") return;
+  S.runN = e.target.value.replace(/[^0-9]/g, "").slice(0, 2);
+  if (e.target.value !== S.runN) e.target.value = S.runN;
+  document.getElementById("cutgo").innerHTML = I.play + cutLabel();
+});
+layer.addEventListener("keydown", function (e) {
+  if (e.target.id === "cutn" && e.key === "Enter") { e.preventDefault(); document.getElementById("cutgo").click(); }
 });
 root.addEventListener("keydown", function (e) {
   if (e.target.id === "q" && e.key === "Enter") e.target.blur();
@@ -469,8 +499,21 @@ function onClick(e) {
     api("update", { login: login, enabled: s.enabled }).catch(function (err) { s.enabled = !s.enabled; render(); fail(err); });
     return;
   }
-  if (act === "run") { startRun(login, "run"); return; }
-  if (act === "top") { S.sheet = login; S.sheetAnim = true; haptic(); render(); return; }
+  if (act === "run") { S.sheet = login; S.sheetKind = "run"; S.sheetAnim = true; haptic(); render(); return; }
+  if (act === "top") { S.sheet = login; S.sheetKind = "top"; S.sheetAnim = true; haptic(); render(); return; }
+  if (act === "cut-step") {
+    var cur0 = Math.round(Number(S.runN)) || 0;
+    S.runN = String(Math.max(1, Math.min(MAX_CUT, cur0 + Number(el.dataset.d))));
+    document.getElementById("cutn").value = S.runN;
+    document.getElementById("cutgo").innerHTML = I.play + cutLabel();
+    haptic(); return;
+  }
+  if (act === "cut-go") {
+    var k = Number(S.runN);
+    if (!(k >= 1 && k <= MAX_CUT && k === Math.round(k))) { toast("Число клипов — от 1 до " + MAX_CUT, true); return; }
+    try { localStorage.setItem("cutN", String(k)); } catch (e2) {}
+    var l2 = S.sheet; S.sheet = null; render(); startRun(l2, "run", k); return;
+  }
   if (act === "close") { S.sheet = null; render(); return; }
   if (act === "n") { S.topN = Number(el.dataset.v); haptic(); render(); return; }
   if (act === "top-go") { var l = S.sheet; S.sheet = null; render(); startRun(l, "top", S.topN); return; }

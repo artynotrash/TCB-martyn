@@ -95,7 +95,7 @@ test("add from search, state with avatar and live, settings, remove", async () =
 
   const up = await api("update", { login: "lacy", enabled: false, settings: { max_clips: 99, min_len: 30, lang: "xx" } });
   assert.equal(up.data.enabled, false);
-  assert.equal(up.data.settings.max_clips, 20);
+  assert.equal(up.data.settings.max_clips, 30);
   assert.equal(up.data.settings.lang, "en");
 
   const h = await api("history?login=lacy");
@@ -138,8 +138,13 @@ test("run and top start jobs; progress updates them", async () => {
   assert.equal(jobs[0].status, "error");
   assert.equal(jobs[0].steps[1].state, "error");
 
-  const r2 = await api("run", { login: "lacy" });
-  assert.equal(JSON.parse(calls.filter((c) => c.url.includes("/dispatches")).pop().body.inputs.settings).mode, undefined);
+  assert.equal((await api("run", { login: "lacy" })).status, 400, "нарезке нужно число");
+  assert.equal((await api("run", { login: "lacy", n: 31 })).status, 400);
+  const r2 = await api("run", { login: "lacy", n: 30 });
+  const s2 = JSON.parse(calls.filter((c) => c.url.includes("/dispatches")).pop().body.inputs.settings);
+  assert.equal(s2.mode, undefined);
+  assert.equal(s2.max_clips, 30);
+  assert.equal(r2.data.job.n, 30);
   jobs = (await api("jobs")).data.jobs;
   assert.deepEqual(jobs.map((j) => j.id), [r2.data.job.id, r.data.job.id]);
   assert.equal(jobs[0].mode, "run");

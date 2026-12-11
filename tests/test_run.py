@@ -88,3 +88,39 @@ def test_progress_reports_steps(monkeypatch):
     assert posts[-1][1]["status"] == "error" and posts[-1][1]["steps"][2]["state"] == "error"
     run.Progress(None, "tok", "abc").step(0)  # без адреса ничего не шлёт
     assert len(posts) == 5
+
+
+def _fake_vod(monkeypatch, n_candidates=12):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from clipper.detect import Candidate, Event
+    renders = []
+    cands = [Candidate(peak=100.0 * i + 50, start=100.0 * i + 40, end=100.0 * i + 70, score=3 - i * 0.1, signals={"loudness": Event(100.0 * i + 50, 1.0, "loudness", {"db": 14})})
+             for i in range(n_candidates)]
+    monkeypatch.setattr(run, "find_candidates", lambda *a, **k: (cands, []))
+    monkeypatch.setattr(run, "Transcriber", lambda cfg: SimpleNamespace(words=lambda *a: []))
+    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, *a, **k: renders.append(layout))
+    monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080})
+    monkeypatch.setattr(run, "sample_people", lambda *a: [])
+    monkeypatch.setattr(run, "plan_crop", lambda *a: None)
+    stream = SimpleNamespace(started=datetime(2026, 12, 10, tzinfo=timezone.utc), title="t", vod_url="https://v", video_id="v1")
+    return stream, renders
+
+
+def test_auto_sends_only_raw_horizontal(monkeypatch, tmp_path):
+    stream, renders = _fake_vod(monkeypatch)
+    tg = FakeTg()
+    settings = {"mode": "auto", "max_clips": 10, "min_len": 15, "max_len": 60, "layout": "crop"}
+    assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path) == 10
+    assert renders == ["original"] * 10
+    assert len(tg.videos) == 10 and all("сырой фрагмент" in c for c in tg.videos)
+    assert "клип зрителей" not in "".join(tg.videos)
+
+
+def test_manual_cut_sends_vertical_plus_raw(monkeypatch, tmp_path):
+    stream, renders = _fake_vod(monkeypatch)
+    tg = FakeTg()
+    settings = {"max_clips": 3, "min_len": 15, "max_len": 60, "layout": "crop"}
+    assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path) == 3
+    assert renders == ["crop", "original"] * 3
+    assert len(tg.videos) == 6

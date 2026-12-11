@@ -36,6 +36,8 @@ const RESERVED = new Set([
 ]);
 const LOGIN_RE = /^[a-z0-9_]{3,25}$/;
 const WORKFLOW_FILE = "process.yml";
+const MAX_CUT = 30; // «Нарезать»: от 1 до 30 моментов
+const AUTO_OVERRIDE = { mode: "auto", max_clips: 10 }; // автозапуск: 10 сырых горизонтальных фрагментов
 
 export default {
   async fetch(request, env, ctx) {
@@ -298,7 +300,7 @@ export function applySetting(settings, field, op) {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   if (field === "min_len") s.min_len = clamp(s.min_len + Number(op), 5, s.max_len - 5);
   else if (field === "max_len") s.max_len = clamp(s.max_len + Number(op), s.min_len + 5, 180);
-  else if (field === "max_clips") s.max_clips = clamp(s.max_clips + Number(op), 1, 20);
+  else if (field === "max_clips") s.max_clips = clamp(s.max_clips + Number(op), 1, MAX_CUT);
   else if (field === "lang") s.lang = LANGS[(LANGS.indexOf(s.lang) + 1) % LANGS.length];
   else if (field === "layout") s.layout = s.layout === "blur" ? "crop" : "blur";
   return s;
@@ -310,7 +312,7 @@ const HELP = [
   "• Пришли ссылку <code>twitch.tv/ник</code> — добавлю стримера (нарезка сразу включена).",
   "• /list — список стримеров с галочками ✅ / ⬜.",
   "• /settings ник — длина клипа, сколько клипов, язык, вёрстка.",
-  "• /run ник — обработать последний стрим сейчас. /run без ника — всех включённых.",
+  "• /run ник 12 — нарезать 12 моментов последнего стрима (от 1 до 30; без числа — по настройкам). Ищет по чату, громкости и речи, клипы зрителей не учитывает.",
   "• /top5 ник — 5 самых просматриваемых клипов зрителей за последний стрим, горизонтально и без титров (можно /top3, /top7, /top10…).",
   "• /status — что сейчас в обработке и сколько клипов за сегодня.",
   "• /app — открыть мини-приложение (или кнопка «Открыть» слева от поля ввода).",
@@ -370,7 +372,13 @@ async function handleMessage(env, origin, msg) {
     });
   }
 
-  if (cmd === "/run") return runCommand(env, origin, chatId, argLogin);
+  if (cmd === "/run") {
+    const n = args[1] ? Math.round(Number(args[1])) : null;
+    if (n !== null && !(n >= 1 && n <= MAX_CUT)) {
+      return send(env, chatId, `Число клипов — от 1 до ${MAX_CUT}. Пример: <code>/run ник 12</code>`);
+    }
+    return runCommand(env, origin, chatId, argLogin, n ? { max_clips: n } : null);
+  }
 
   // /top5 ник — N самых просматриваемых клипов зрителей за последний стрим, горизонтально, из записи.
   const top = cmd.match(/^\/top(\d{1,2})$/);
@@ -448,7 +456,8 @@ async function runCommand(env, origin, chatId, login, override = null) {
   if (ok.length) await bumpStats(env, "runs", ok.length);
   const lines = [];
   if (ok.length) {
-    const what = override ? `топ-${override.max_clips} клипов зрителей, горизонтально` : "";
+    const what = !override ? "" : override.mode === "top"
+      ? `топ-${override.max_clips} клипов зрителей, горизонтально` : `${override.max_clips} моментов`;
     lines.push(`▶️ Запустил обработку${what ? ` (${what})` : ""}: <b>${ok.map(escapeHtml).join(", ")}</b>`);
     lines.push("Клипы придут сюда через 3–10 минут. Ход работы — /status.");
   }
@@ -623,13 +632,13 @@ export async function autoRun(env, nowMs = Date.now()) {
       const processed = await env.STATE.get(`processed:${login}`);
       const videoId = shouldAutoRun(video, live.has(entry.id), processed, nowMs);
       if (!videoId) continue;
-      await startJob(env, env.WORKER_URL.replace(/\/$/, ""), login, entry, null, "auto");
+      await startJob(env, env.WORKER_URL.replace(/\/$/, ""), login, entry, AUTO_OVERRIDE, "auto");
       // помечаем сразу, чтобы через час не запустить второй раз, пока идёт обработка
       await env.STATE.put(`processed:${login}`, videoId, { expirationTtl: 60 * 60 * 24 * 30 });
       await bumpStats(env, "runs");
       started.push(login);
       await send(env, env.TELEGRAM_OWNER_ID,
-        `🤖 Стрим <b>${escapeHtml(entry.display || login)}</b> закончился — запустил обработку. Клипы придут через 10–30 минут.`);
+        `🤖 Стрим <b>${escapeHtml(entry.display || login)}</b> закончился — нарезаю ${AUTO_OVERRIDE.max_clips} сырых фрагментов (горизонтально). Придут через 10–30 минут.`);
     } catch (e) {
       console.error("autoRun", login, e && e.message);
     }
@@ -655,7 +664,7 @@ export async function startJob(env, origin, login, entry, override, trigger) {
   const mode = override && override.mode === "top" ? "top" : "run";
   const job = {
     id, login, display: (entry && entry.display) || login, avatar: (entry && entry.avatar) || "",
-    mode, n: mode === "top" ? settings.max_clips : null, trigger,
+    mode, n: settings.max_clips, raw: !!(override && override.mode === "auto"), trigger,
     status: "queued", steps: [], created: Date.now(), updated: Date.now(),
   };
   await env.STATE.put(`job:${id}`, JSON.stringify(job), { expirationTtl: JOB_TTL });
@@ -748,7 +757,7 @@ export function cleanSettings(input) {
   return {
     min_len: min,
     max_len: clamp(num(s.max_len, 60), min + 5, 180),
-    max_clips: clamp(num(s.max_clips, 8), 1, 20),
+    max_clips: clamp(num(s.max_clips, 8), 1, MAX_CUT),
     lang: LANGS.includes(s.lang) ? s.lang : "en",
     layout: s.layout === "blur" ? "blur" : "crop",
   };
@@ -896,11 +905,14 @@ async function handleApi(request, env, url) {
 
   if (path === "run") {
     if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) return json({ error: "Не настроен GH_DISPATCH_TOKEN" }, 500);
-    let override = null;
+    const n = Math.round(Number(body.n));
+    let override;
     if (body.mode === "top") {
-      const n = Math.round(Number(body.n));
       if (!(n >= 1 && n <= 20)) return json({ error: "Топ: от 1 до 20 клипов" }, 400);
       override = { mode: "top", max_clips: n, layout: "original" };
+    } else {
+      if (!(n >= 1 && n <= MAX_CUT)) return json({ error: `Нарезка: от 1 до ${MAX_CUT} клипов` }, 400);
+      override = { max_clips: n };
     }
     try {
       const job = await startJob(env, origin, login, entry, override, "app");
