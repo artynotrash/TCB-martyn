@@ -198,10 +198,10 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.equal(status, 404);
   globalThis.fetch = base;
 
-  // сборка: границы внутри фрагмента ± минута из записи, запись нужна
+  // сборка: только внутри сырого фрагмента, запись нужна
   calls.length = 0;
   assert.equal((await api("build", { id: "job12302", start: 0, end: 10 })).status, 400, "нет записи");
-  assert.equal((await api("build", { id: "job12301", start: 30, end: 120 })).status, 400, "дальше минуты от фрагмента");
+  assert.equal((await api("build", { id: "job12301", start: 90, end: 120 })).status, 400, "за краем фрагмента");
   assert.equal((await api("build", { id: "job12301", start: 120, end: 121 })).status, 400, "короче 3 с");
   assert.equal((await api("build", { id: "zzz999", start: 120, end: 130 })).status, 404);
   const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 5,
@@ -299,7 +299,7 @@ test("clip previews: upload from Actions, signed links, video with ranges", asyn
   assert.equal(await env.STATE.get("media:v:job12301"), null);
 });
 
-test("AI idea: video goes to Gemini, answer is cleaned, mapped to stream time and cached", async () => {
+test("AI idea: video goes to Gemini, answer is cleaned, the clip is the whole fragment, cached", async () => {
   const { env, api } = setup();
   assert.equal((await api("ai", { id: "job12301" })).status, 400, "без ключа — понятная ошибка");
   assert.equal((await api("ai", { id: "zzz" })).status, 400);
@@ -327,7 +327,7 @@ test("AI idea: video goes to Gemini, answer is cleaned, mapped to stream time an
     const r = await api("ai", { id: "job12301" });
     assert.equal(r.status, 200);
     const a = r.data.ai;
-    assert.deepEqual([a.start, a.end], [1007, 1032], "время превью + начало окна + сдвиг превью");
+    assert.deepEqual([a.start, a.end], [1000, 1060], "весь сырой фрагмент — тот же материал, что в чате");
     assert.deepEqual(a.titles, ["Он не поверил 😱", "Вторая"]);
     assert.equal(a.format, "crop");
     assert.equal(a.pos, "bottom");
@@ -503,7 +503,7 @@ test("learning: TikTok link or video → Actions → AI studies it → taste goe
   }
 });
 
-test("AI keeps the whole story: cut off at the edges → clip goes beyond the fragment from the recording", async () => {
+test("the clip for editing is exactly the raw fragment from the chat", async () => {
   const { env, api } = setup();
   env.GEMINI_API_KEY = "gk";
   const secret = await sha256hex(`report:${BOT}`);
@@ -515,19 +515,21 @@ test("AI keeps the whole story: cut off at the edges → clip goes beyond the fr
   globalThis.fetch = async (url, init = {}) => {
     if (!String(url).includes(":generateContent")) return prev(url, init);
     gen = JSON.parse(init.body);
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ start: 1, end: 89.5, titles: ["t"], format: "crop", pos: "top",
-      what: "w", why: "y", cut_before: true, cut_after: true }) }] } }] });
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ start: 10, end: 20, titles: ["t"], format: "crop", pos: "top",
+      what: "w", why: "y" }) }] } }] });
   };
   try {
     const a = (await api("ai", { id: "job99901" })).data.ai;
-    assert.deepEqual([a.start, a.end], [940, 1150], "по минуте из записи в каждую сторону");
-    assert.match(gen.contents[0].parts.at(-1).text, /decided ONLY by the content/);
-    assert.equal((await api("build", { id: "job99901", start: 940, end: 1150, format: "crop" })).status, 200);
-    assert.equal((await api("build", { id: "job99901", start: 900, end: 1000, format: "crop" })).status, 400);
+    assert.deepEqual([a.start, a.end], [1000, 1090], "ИИ не режет фрагмент");
+    assert.match(gen.contents[0].parts.at(-1).text, /same material, so do not cut it/);
+    assert.ok(!("start" in gen.generationConfig.responseSchema.properties));
+    assert.equal((await api("build", { id: "job99901", start: 1000, end: 1090, format: "crop" })).status, 200);
+    assert.equal((await api("build", { id: "job99901", start: 990, end: 1090, format: "crop" })).status, 400, "за край фрагмента нельзя");
   } finally {
     globalThis.fetch = prev;
   }
 });
+
 
 test("Gemini overloaded: waits and retries, then takes another model; failed reference can be retried", async () => {
   const ai = await import("../src/ai.js");

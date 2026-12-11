@@ -16,6 +16,15 @@ CLIP_FORMAT = "best[format_id!*=portrait][ext=mp4]/best[format_id!*=portrait]"
 VOD_FORMAT = "best[height<=1080][vcodec!=none]/best[vcodec!=none]"
 
 
+def raw_format(height: int) -> str:
+    """Поток записи для сырых фрагментов: не выше height и 30 к/с — в разы быстрее,
+    чем 1080p60 (готовый клип из редактора всё равно режется в полном качестве)."""
+    if not height:
+        return VOD_FORMAT
+    return (f"best[height<={height}][fps<=30][vcodec!=none]/best[height<={height}][vcodec!=none]/"
+            "best[vcodec!=none]")
+
+
 def parse_twitch_duration(text: str) -> int:
     """'3h21m5s' -> секунды."""
     total = 0
@@ -139,10 +148,10 @@ def download_clip(clip_url: str, dest_dir: Path, name: str) -> Path:
     return files[0]
 
 
-def vod_stream_url(video_id: str) -> str:
+def vod_stream_url(video_id: str, fmt: str = VOD_FORMAT) -> str:
     """Прямая ссылка на поток записи стрима (HLS). ffmpeg читает из неё только нужный отрезок."""
     out = subprocess.run(
-        ["yt-dlp", "--no-playlist", "-g", "-f", VOD_FORMAT, f"https://www.twitch.tv/videos/{video_id}"],
+        ["yt-dlp", "--no-playlist", "-g", "-f", fmt, f"https://www.twitch.tv/videos/{video_id}"],
         check=True, capture_output=True, text=True, timeout=120,
     ).stdout.strip().splitlines()
     if not out:

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import subprocess
+import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -33,6 +34,7 @@ class Transcriber:
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self._model = None
+        self._lock = threading.Lock()  # клипы режутся параллельно, а модель одна
 
     def _load(self):
         if self._model is None:
@@ -47,14 +49,15 @@ class Transcriber:
         audio = read_audio(url, start, duration)
         if len(audio) < RATE:
             return []
-        segments, _ = self._load().transcribe(
-            audio, word_timestamps=True, vad_filter=True, beam_size=1,
-            language=self.cfg.get("language") or None,
-        )
-        out = []
-        for seg in segments:
-            for w in seg.words or []:
-                out.append(Word(start + w.start, start + w.end, w.word.strip()))
+        with self._lock:
+            segments, _ = self._load().transcribe(
+                audio, word_timestamps=True, vad_filter=True, beam_size=1,
+                language=self.cfg.get("language") or None,
+            )
+            out = []
+            for seg in segments:  # распознавание идёт здесь, при переборе
+                for w in seg.words or []:
+                    out.append(Word(start + w.start, start + w.end, w.word.strip()))
         return out
 
 
