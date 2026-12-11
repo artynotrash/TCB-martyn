@@ -111,9 +111,9 @@ jobs:
             {"command":"status","description":"Что в обработке"},
             {"command":"example","description":"Пример стиля (этап 4)"},
             {"command":"help","description":"Подсказка"}]}' | jq .ok
-          # кнопка «Открыть» слева от поля ввода — открывает мини-приложение
+          # кнопка «App» слева от поля ввода — открывает мини-приложение
           curl -sf "$tg/setChatMenuButton" -H "Content-Type: application/json" \
-            -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Открыть\",\"web_app\":{\"url\":\"${WORKER_URL}/app\"}}}" | jq .ok
+            -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"App\",\"web_app\":{\"url\":\"${WORKER_URL}/app\"}}}" | jq -e .ok
           curl -sf "$tg/sendMessage" --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
-            --data-urlencode "text=✅ Бот развёрнут и подключён. Нажми «Открыть» слева от поля ввода — там приложение. Или пришли ссылку twitch.tv/ник. /help — подсказка." > /dev/null \
+            --data-urlencode "text=✅ Бот развёрнут и подключён. Нажми «App» слева от поля ввода — там приложение. Или пришли ссылку twitch.tv/ник. /help — подсказка." > /dev/null \
             || echo "::warning::Не смог написать тебе в Telegram. Открой бота и нажми Start, потом перезапусти этот workflow."

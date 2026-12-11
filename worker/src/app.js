@@ -556,7 +556,7 @@ if (tg) {
   if (tg.BackButton) tg.BackButton.onClick(back);
 }
 if (!INIT) {
-  root.innerHTML = '<main class="page"><h1>Нарезчик</h1><div class="card empty">Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «Открыть» слева от поля ввода.</div></main>';
+  root.innerHTML = '<main class="page"><h1>Нарезчик</h1><div class="card empty">Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.</div></main>';
 } else {
   render();
   load().then(schedule);
