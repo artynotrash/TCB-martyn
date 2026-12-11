@@ -27,7 +27,7 @@
 
 import { APP_HTML } from "./app.js";
 import { tr, UI_LANGS } from "./i18n.js";
-import { aiIdea } from "./ai.js";
+import { aiCam, aiIdea } from "./ai.js";
 
 export const DEFAULT_SETTINGS = {
   min_len: 15, // секунд
@@ -1136,6 +1136,44 @@ async function handleApi(request, env, url) {
         await env.STATE.put("clips", JSON.stringify(fresh));
       }
       return { ok: true, ai };
+    });
+  }
+
+  // где вебка: ИИ смотрит кадр клипа; ответ (и «вебки нет») запоминается в клипе
+  if (path === "cam") {
+    if (!env.GEMINI_API_KEY) return json({ error: t("api_no_ai") }, 400);
+    const c = (await loadClips(env)).find((x) => x.id === String(body.id));
+    if (!c) return json({ error: t("api_no_clip") }, 404);
+    // приложение подтянуло рамку ИИ к краям вебки на кадре — сохраняем уточнённую
+    if (Array.isArray(body.set)) {
+      const v = body.set.map(Number);
+      if (v.length !== 4 || v.some((n) => !(n >= 0 && n <= 1)) || v[2] < 0.03 || v[3] < 0.03) return json({ error: "bad box" }, 400);
+      const fresh = await loadClips(env);
+      const i = fresh.findIndex((x) => x.id === c.id);
+      const cam = v.map((n) => Math.round(n * 10000) / 10000);
+      if (i >= 0) { fresh[i].cam = cam; fresh[i].cam_ai = cam; await env.STATE.put("clips", JSON.stringify(fresh)); }
+      return json({ ok: true, cam });
+    }
+    if (c.cam_ai !== undefined && !body.refresh) return json({ ok: true, cam: c.cam_ai });
+    return keepAlive(async () => {
+      const jpeg = c.pp ? await env.STATE.get(`media:p:${c.id}`, "arrayBuffer") : null;
+      if (!jpeg) return { error: t("api_cam_noframe") };
+      let cam;
+      try {
+        cam = await aiCam(env, jpeg);
+      } catch (e) {
+        console.error("cam", e && e.message);
+        const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
+        return { error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 200)}` };
+      }
+      const fresh = await loadClips(env);
+      const i = fresh.findIndex((x) => x.id === c.id);
+      if (i >= 0) {
+        fresh[i].cam_ai = cam;
+        if (cam) fresh[i].cam = cam;
+        await env.STATE.put("clips", JSON.stringify(fresh));
+      }
+      return { ok: true, cam };
     });
   }
 

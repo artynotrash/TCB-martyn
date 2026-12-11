@@ -381,3 +381,40 @@ test("webcam + screen: clip keeps the found webcam, build takes the layout", asy
   assert.deepEqual(s.build.split, { r: 0.7, cam: [0, 0.1, 0.23], game: [0.25, 0, 0.5] });
   assert.deepEqual(s.build.cam, [0, 0.108, 0.231, 0.267]);
 });
+
+test("webcam by AI: frame goes to Gemini, box is cleaned, saved, refined box kept", async () => {
+  const { cleanCam } = await import("../src/ai.js");
+  assert.deepEqual(cleanCam({ found: true, box_2d: [100, 0, 400, 300] }), [0, 0.1, 0.3, 0.3]);
+  assert.equal(cleanCam({ found: false, box_2d: [100, 0, 400, 300] }), null);
+  assert.equal(cleanCam({ found: true, box_2d: [0, 0, 1000, 1000] }), null, "весь кадр — не вебка");
+  assert.equal(cleanCam({ found: true, box_2d: [1, 2] }), null);
+  const { env, api } = setup();
+  env.GEMINI_API_KEY = "gk";
+  const secret = await sha256hex(`report:${BOT}`);
+  await worker.fetch(new Request("https://w.example/media?id=job77702&kind=p", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: new Uint8Array([1, 2, 3]) }), env, {});
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job77702", login: "tarik", video_id: "5", vod: true, win: [0, 60], sel: [10, 40], pp: true }) }), env, {});
+  const prev = globalThis.fetch, g = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes(":generateContent")) return prev(url, init);
+    g.push(JSON.parse(init.body));
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ found: true, box_2d: [108, 0, 375, 290] }) }] } }] });
+  };
+  try {
+    const r = await api("cam", { id: "job77702" });
+    assert.deepEqual(r.data.cam, [0, 0.108, 0.29, 0.267]);
+    assert.equal(g[0].contents[0].parts[0].inline_data.mime_type, "image/jpeg");
+    assert.equal(g[0].contents[0].parts[0].inline_data.data, "AQID");
+    assert.deepEqual((await api("clips")).data.clips[0].cam, [0, 0.108, 0.29, 0.267]);
+    await api("cam", { id: "job77702" });
+    assert.equal(g.length, 1, "второй раз — из памяти");
+    assert.equal((await api("cam", { id: "job77702", set: [0, 0.1, 2, 0.3] })).status, 400);
+    assert.deepEqual((await api("cam", { id: "job77702", set: [0, 0.1056, 0.2625, 0.2667] })).data.cam, [0, 0.1056, 0.2625, 0.2667]);
+    assert.deepEqual((await api("clips")).data.clips[0].cam, [0, 0.1056, 0.2625, 0.2667]);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});

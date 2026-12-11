@@ -79,6 +79,7 @@ const RU = {
   api_no_ai: "ИИ не подключён: добавьте секрет GEMINI_API_KEY в GitHub и перезапустите деплой",
   api_ai_limit: "Лимит бесплатного Gemini — попробуйте через минуту",
   api_ai_fail: "ИИ не ответил",
+  api_cam_noframe: "У этого клипа нет кадра-превью — поставьте вебку пальцем",
   api_bad_range: "Границы клипа вне фрагмента или длина меньше 3 с",
   api_no_thumb: "Нет превью",
   commands: [
@@ -165,6 +166,7 @@ const EN = {
   api_no_ai: "AI is not connected: add the GEMINI_API_KEY secret in GitHub and re-run the deploy",
   api_ai_limit: "Free Gemini limit reached — try again in a minute",
   api_ai_fail: "AI did not answer",
+  api_cam_noframe: "This clip has no preview frame — place the webcam with your finger",
   api_bad_range: "Clip bounds are outside the fragment or shorter than 3 s",
   api_no_thumb: "No preview",
   commands: [

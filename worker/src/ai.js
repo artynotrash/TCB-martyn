@@ -106,12 +106,11 @@ async function uploadVideo(env, bytes) {
   return file;
 }
 
-async function generate(env, parts) {
-  const body = JSON.stringify({
-    contents: [{ role: "user", parts }],
-    // низкое разрешение кадров: быстрее и дешевле, для монтажа хватает
-    generationConfig: { responseMimeType: "application/json", responseSchema: AI_SCHEMA, temperature: 0.7, mediaResolution: "MEDIA_RESOLUTION_LOW" },
-  });
+// низкое разрешение кадров: быстрее и дешевле, для монтажа хватает
+const IDEA_CONFIG = { responseMimeType: "application/json", responseSchema: AI_SCHEMA, temperature: 0.7, mediaResolution: "MEDIA_RESOLUTION_LOW" };
+
+async function generate(env, parts, config = IDEA_CONFIG) {
+  const body = JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: config });
   let last = "";
   const models = env.GEMINI_MODEL ? [env.GEMINI_MODEL, ...MODELS] : MODELS;
   for (const m of models) {
@@ -150,4 +149,46 @@ export async function aiIdea(env, clip, { video, duration, titleLang, uiLang }) 
       await fetch(`${API}/v1beta/${file.name}`, { method: "DELETE", headers: { "x-goog-api-key": env.GEMINI_API_KEY } }).catch(() => {});
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Где вебка стримера: ИИ смотрит кадр клипа (постер) и обводит вебку рамкой.
+export const CAM_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    found: { type: "BOOLEAN", description: "true only if a separate webcam overlay of the streamer is visible on top of a game / desktop / screen" },
+    box_2d: { type: "ARRAY", items: { type: "INTEGER" }, description: "[ymin, xmin, ymax, xmax] of the webcam overlay, 0-1000" },
+  },
+  required: ["found"],
+};
+
+export const CAM_PROMPT = `This is a frame from a Twitch stream.
+Find the streamer's webcam overlay: the small live camera picture of the streamer (their face / upper body)
+placed on top of the game, desktop or screen capture, usually a rectangle near a corner or an edge.
+Return box_2d = [ymin, xmin, ymax, xmax] normalized to 0-1000: tightly around the camera picture itself,
+following its rectangular border; do not include chat, alerts, game HUD, logos or the area around it.
+If the whole frame is a camera (IRL / just chatting, no game or screen) or there is no webcam overlay, return found=false.`;
+
+// ответ ИИ → [x, y, w, h] в долях кадра или null
+export function cleanCam(raw) {
+  if (!raw || !raw.found || !Array.isArray(raw.box_2d) || raw.box_2d.length !== 4) return null;
+  const v = raw.box_2d.map((n) => Math.max(0, Math.min(1000, Number(n) || 0)) / 1000);
+  const [y0, x0, y1, x1] = v;
+  const w = x1 - x0, h = y1 - y0;
+  if (!(w >= 0.05 && h >= 0.05) || w * h > 0.5) return null;  // крошечное или почти весь кадр — это не вебка-оверлей
+  const r = (n) => Math.round(n * 10000) / 10000;
+  return [r(x0), r(y0), r(w), r(h)];
+}
+
+function b64(buf) {
+  const u = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export async function aiCam(env, jpeg) {
+  const parts = [{ inline_data: { mime_type: "image/jpeg", data: b64(jpeg) } }, { text: CAM_PROMPT }];
+  const { json } = await generate(env, parts, { responseMimeType: "application/json", responseSchema: CAM_SCHEMA, temperature: 0 });
+  return cleanCam(json);
 }

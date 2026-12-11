@@ -96,6 +96,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .seg.two button small{font-size:10.5px}
 .vp .hidv{opacity:0}
 .vp canvas.media{touch-action:none}
+.aidone{background:rgba(52,199,89,.12);border:1px solid rgba(52,199,89,.35);border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.45}
 .seam{position:absolute;left:0;right:0;height:0;border-top:2px dashed rgba(255,255,255,.75);pointer-events:none}
 .seam:after{content:"";position:absolute;left:50%;top:-7px;width:38px;height:12px;margin-left:-19px;border-radius:6px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .split-part{position:absolute;left:0;right:0;overflow:hidden;background-repeat:no-repeat}
@@ -237,7 +238,7 @@ var TX = {
     moment: "найденный момент", format: "Формат", fWide: "16:9", fCrop: "9:16 рамка", fBlur: "9:16 размытие",
     fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие", fSplitS: "вебка+экран",
     splitHint: "Сверху вебка, снизу экран. Двигайте каждую часть пальцем, щипок — размер, линию между ними можно тянуть.",
-    splitNoCam: "Вебку сам не нашёл — поставьте её вручную в верхней части.", splitFound: "Вебку нашёл автоматически.", splitReset: "Сбросить", splitCamH: "Высота вебки",
+    splitNoCam: "Вебку сам не нашёл — поставьте её вручную в верхней части.", splitFound: "Вебку нашёл автоматически.", splitAiFound: "Вебку нашёл ИИ.", splitAiNone: "ИИ не увидел вебку в кадре — поставьте её пальцем.", camFind: "Найти вебку (ИИ)", camWait: "ИИ ищет вебку…", splitReset: "Сбросить", splitCamH: "Высота вебки",
     size: "Размер", shift: "Сдвиг", center: "По центру", dragHint: "двигайте пальцем, щипок — размер",
     frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
     text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
@@ -246,7 +247,7 @@ var TX = {
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
     styleTitle: "Стиль плашки", presets: "Готовые", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
-    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "ИИ посмотрит клип со звуком и предложит, где резать, заголовок и формат.", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", font: "Шрифт", pTikTok: "TikTok", pTikTokOutline: "TikTok контур", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "Нажмите «Идея» — ИИ посмотрит клип со звуком и сам поменяет обрезку, формат (вебка сверху, если она есть) и заголовок, всё сразу видно в превью. «Авто-монтаж» — то же самое и сразу соберёт готовое видео.", aiUndo: "Вернуть как было", aiDid: "ИИ поменял:", aiCut: "обрезка", aiFmt: "формат", aiTtl: "заголовок", aiBuilding: "Готовое видео собирается — пришлю в чат через 2–3 мин (ход — во вкладке «Сейчас»).", aiSame: "ИИ оставил как было", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
     errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
   },
@@ -284,7 +285,7 @@ var TX = {
     moment: "found moment", format: "Format", fWide: "16:9", fCrop: "9:16 frame", fBlur: "9:16 blur",
     fWideS: "as streamed", fCropS: "frame", fBlurS: "blur", fSplitS: "cam+screen",
     splitHint: "Webcam on top, screen below. Drag each part, pinch to resize, drag the line between them.",
-    splitNoCam: "Couldn't find the webcam automatically — place it by hand in the top part.", splitFound: "Webcam found automatically.", splitReset: "Reset", splitCamH: "Webcam height",
+    splitNoCam: "Couldn't find the webcam automatically — place it by hand in the top part.", splitFound: "Webcam found automatically.", splitAiFound: "Webcam found by AI.", splitAiNone: "AI saw no webcam in the frame — place it with your finger.", camFind: "Find webcam (AI)", camWait: "AI is looking for the webcam…", splitReset: "Reset", splitCamH: "Webcam height",
     size: "Size", shift: "Shift", center: "Center", dragHint: "drag to move, pinch to resize",
     frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
     text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
@@ -293,7 +294,7 @@ var TX = {
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
     styleTitle: "Plate style", presets: "Presets", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
-    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "AI watches the clip with sound and suggests the cut, a title and the format.", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", font: "Font", pTikTok: "TikTok", pTikTokOutline: "TikTok outline", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "Tap “Idea” — AI watches the clip with sound and changes the cut, the format (webcam on top if there is one) and the title; you see it right away in the preview. “Auto edit” does the same and builds the final video at once.", aiUndo: "Undo", aiDid: "AI changed:", aiCut: "cut", aiFmt: "format", aiTtl: "title", aiBuilding: "The final video is being built — I will send it to the chat in 2–3 min (progress in the “Now” tab).", aiSame: "AI kept it as it was", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
     errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
   }
@@ -858,8 +859,12 @@ function viewEditor() {
       '<button class="chip' + (ed.auto ? " on" : "") + '" style="height:36px;display:flex;align-items:center;gap:6px;padding:0 12px" data-act="auto-frame">' + I.person + t("byPeople") + "</button></div>";
   }
   if (ed.format === "split") {
-    h += '<span class="meta" style="white-space:normal;line-height:1.4">' + (c.cam ? t("splitFound") + " " : t("splitNoCam") + " ") + t("splitHint") + "</span>" +
-      '<button class="btn ghost" style="height:40px;font-size:13px" data-act="split-reset">' + t("splitReset") + "</button>";
+    var camBusy = S.pending["cam:" + c.id];
+    var camMsg = c.cam_ai ? t("splitAiFound") : c.cam ? t("splitFound") : c.cam_ai === null ? t("splitAiNone") : t("splitNoCam");
+    h += camBusy ? '<div class="aiwait"><span class="spin"></span>' + t("camWait") + "</div>"
+      : '<span class="meta" style="white-space:normal;line-height:1.4">' + camMsg + " " + t("splitHint") + "</span>";
+    h += '<div class="row" style="gap:8px">' + (S.aiOn && c.pp ? '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="cam-find"' + (camBusy ? " disabled" : "") + ">" + I.spark + t("camFind") + "</button>" : "") +
+      '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="split-reset">' + t("splitReset") + "</button></div>";
   }
   if (ed.format === "blur") {
     var zp = Math.round(ed.zoom * 100), bp = Math.round(ed.bx * 100);
@@ -1217,14 +1222,18 @@ function aiCard(c) {
       '<div class="row" style="gap:8px"><button class="btn ghost" style="flex:1;height:46px" data-act="ai">' + I.spark + t("aiIdea") + "</button>" +
       (c.vod ? '<button class="btn pri" style="flex:1;height:46px" data-act="ai-auto">' + I.wand + t("aiAuto") + "</button>" : "") + "</div></section>";
   }
-  var fmt = { crop: t("fCropS"), blur: t("fBlurS"), wide: t("fWideS") }[a.format];
+  var fmt = { crop: t("fCropS"), blur: t("fBlurS"), wide: t("fWideS"), split: t("fSplitS") }[a.format];
+  var done = S.aiDone && S.aiDone.id === c.id ? S.aiDone : null;
+  if (done) h += '<div class="aidone"><b>✅ ' + t("aiDid") + "</b> " + (done.changes.length ? done.changes.join(" · ") : t("aiSame")) + "</div>" +
+    (done.auto ? '<span class="meta" style="white-space:normal;line-height:1.4">⏳ ' + t("aiBuilding") + "</span>" : "");
   h += (a.what ? '<span style="font-size:14px;line-height:1.4">' + esc(a.what) + "</span>" : "") +
     '<span class="meta">✂️ ' + mmss(a.start - c.win[0]) + " – " + mmss(a.end - c.win[0]) + " · " + Math.round(a.end - a.start) + " " + t("sec") +
     " · " + (a.format === "wide" ? "16:9" : "9:16") + " " + fmt + (a.why ? " · " + esc(a.why) : "") + "</span>" +
     '<div class="aitl">' + a.titles.map(function (tt, i) {
       return '<button class="aiti' + (ed.text === tt ? " on" : "") + '" data-act="ai-title" data-v="' + i + '">' + esc(tt) + "</button>";
     }).join("") + "</div>" +
-    '<div class="row" style="gap:8px"><button class="btn ghost" style="flex:1;height:46px" data-act="ai-apply">' + t("aiApply") + "</button>" +
+    '<div class="row" style="gap:8px">' + (S.aiUndo && S.aiUndo.id === c.id ? '<button class="btn ghost" style="flex:1;height:46px" data-act="ai-undo">' + t("aiUndo") + "</button>"
+      : '<button class="btn ghost" style="flex:1;height:46px" data-act="ai-apply">' + t("aiApply") + "</button>") +
     (c.vod ? '<button class="btn pri" style="flex:1;height:46px" data-act="ai-auto"' + (buildJob(c.id) ? " disabled" : "") + ">" + I.wand + t("aiAuto") + "</button>" : "") + "</div>";
   return h + (a.video ? "" : '<span class="meta">' + t("aiNoVideo") + "</span>") + "</section>";
 }
@@ -1236,23 +1245,38 @@ function applyIdea(c, a, force) {
   ed.format = a.format;
   if (a.format === "crop") ed.auto = true;
   ed.style.pos = a.pos; ed.style.y = POS_Y[a.pos];
-  if (a.format === "split") ed.style.y = splitOf(c, ed).r;  // заголовок на стыке вебки и экрана, как в нарезках
+  if (a.format === "split") { ed.split = null; ed.style.y = splitOf(c, ed).r; needCam(c); }  // заголовок на стыке вебки и экрана, как в нарезках
   if (a.titles.length && (force || !ed.text || (c.ai && c.ai.titles.indexOf(ed.text) >= 0))) ed.text = a.titles[0];
   saveEd();
+}
+// ИИ сразу меняет монтаж (видно в превью), а в карточке — что именно поменялось и «Вернуть как было»
+function applyAndShow(c, a, auto) {
+  var ed = S.ed, before = JSON.parse(JSON.stringify(ed));
+  applyIdea(c, a, true);
+  var ch = [];
+  if (Math.abs(before.start - ed.start) > 0.2 || Math.abs(before.end - ed.end) > 0.2) ch.push("✂️ " + t("aiCut") + " " + mmss(ed.start - c.win[0]) + "–" + mmss(ed.end - c.win[0]));
+  if (before.format !== ed.format) ch.push("📐 " + t("aiFmt") + " " + ({ crop: t("fCropS"), blur: t("fBlurS"), wide: "16:9", split: t("fSplitS") })[ed.format]);
+  if (before.text !== ed.text) ch.push("💬 " + t("aiTtl") + " «" + esc(ed.text) + "»");
+  S.aiUndo = { id: c.id, ed: before };
+  S.aiDone = { id: c.id, auto: !!auto, changes: ch };
+  S.vt = null;
+  render();
+  window.scrollTo(0, 0);
+  var v = document.getElementById("vid");
+  if (v) { try { v.currentTime = Math.max(0, ed.start - c.win[0] - (c.pv_off || 0)); } catch (e) {} }
 }
 function askAi(c, mode) {
   var key = "ai:" + c.id;
   if (S.pending[key]) return;
-  if (mode === "auto" && c.ai) { applyIdea(c, c.ai, false); render(); startBuild(); return; }
+  if (mode === "auto" && c.ai) { applyAndShow(c, c.ai, true); startBuild(); return; }
   S.pending[key] = mode || "idea";
   haptic(); render();
   api("ai", { id: c.id, refresh: mode === "refresh" }).then(function (d) {
     c.ai = d.ai;
     delete S.pending[key];
     if (S.edit !== c.id) return;
-    if (mode === "auto") { applyIdea(c, d.ai, true); render(); startBuild(); return; }
-    if (mode === "refresh") applyIdea(c, d.ai, false);
-    render();
+    applyAndShow(c, d.ai, mode === "auto");
+    if (mode === "auto") startBuild();
   }).catch(function (e) { delete S.pending[key]; render(); fail(e); });
 }
 
@@ -1278,6 +1302,70 @@ var searchTimer, searchSeq = 0;
 // ---------------------------------------------------------------------------
 // «Вебка + экран» (как в render.py / webcam.py): r — доля высоты под вебку,
 // cam / game — [x, y, ширина] области в долях кадра; высота области — из её пропорции.
+// вебку не знаем — спросим ИИ (один раз на клип)
+function needCam(c) { if (!c.cam && c.cam_ai === undefined && S.aiOn && c.pp) findCam(c, false); }
+function findCam(c, refresh) {
+  var key = "cam:" + c.id;
+  if (S.pending[key]) return;
+  S.pending[key] = 1; haptic(); render();
+  api("cam", { id: c.id, refresh: !!refresh }).then(function (d) {
+    var cam = d.cam || null;
+    return (cam ? snapCam(c, cam) : Promise.resolve(null)).then(function (snapped) {
+      if (snapped) { cam = snapped; api("cam", { id: c.id, set: cam }).catch(function () {}); }
+      c.cam_ai = cam;
+      if (cam) c.cam = cam;
+      delete S.pending[key];
+      if (S.edit === c.id && S.ed && S.ed.format === "split" && cam) { S.ed.split = null; S.ed.style.y = splitOf(c, S.ed).r; saveEd(); }
+      if (!cam) toast(t("splitAiNone"));
+      render();
+    });
+  }).catch(function (e) { delete S.pending[key]; render(); fail(e); });
+}
+// подтянуть края рамки ИИ к настоящей границе вебки на кадре (прямые сплошные линии рядом)
+function snapCam(c, cam) {
+  var url = imgUrl(c);
+  if (!url) return Promise.resolve(null);
+  return new Promise(function (ok) {
+    var im = new Image();
+    im.onload = function () {
+      try {
+        var W = 320, H = Math.max(2, Math.round(W * im.naturalHeight / im.naturalWidth));
+        var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+        var x = cv.getContext("2d"); x.drawImage(im, 0, 0, W, H);
+        var px = x.getImageData(0, 0, W, H).data;
+        // перепад цвета между двумя точками (по самому разному каналу: тёмная вебка рядом с тёмной игрой тоже видна)
+        function df(i, j) { i *= 4; j *= 4; return Math.max(Math.abs(px[i] - px[j]), Math.abs(px[i + 1] - px[j + 1]), Math.abs(px[i + 2] - px[j + 2])); }
+        var x0 = cam[0] * W, y0 = cam[1] * H, x1 = (cam[0] + cam[2]) * W, y1 = (cam[1] + cam[3]) * H;
+        // доля точек вдоль линии с резким перепадом яркости
+        function cov(vert, pos, a, b) {
+          var n = 0, hit = 0;
+          for (var k = Math.round(a); k < Math.round(b); k++) {
+            var d = vert ? df(k * W + pos + 1, k * W + pos - 1) : df((pos + 1) * W + k, (pos - 1) * W + k);
+            n++; if (d > 22) hit++;
+          }
+          return n ? hit / n : 0;
+        }
+        function snap(vert, pos, a, b, lim) {
+          var span = Math.round(0.06 * lim), best = pos, bs = 0.7;
+          if (pos < 0.02 * lim || pos > 0.98 * lim) return pos;  // у края кадра — край и есть граница
+          for (var p = Math.max(1, Math.round(pos) - span); p <= Math.min(lim - 2, Math.round(pos) + span); p++) {
+            var sc = cov(vert, p, a, b) - Math.abs(p - pos) / lim;  // при равенстве — ближе к ответу ИИ
+            if (sc > bs) { bs = sc; best = p; }
+          }
+          return best;
+        }
+        var ix = (x1 - x0) * 0.1, iy = (y1 - y0) * 0.1;
+        var nx0 = snap(true, x0, y0 + iy, y1 - iy, W), nx1 = snap(true, x1, y0 + iy, y1 - iy, W);
+        var ny0 = snap(false, y0, x0 + ix, x1 - ix, H), ny1 = snap(false, y1, x0 + ix, x1 - ix, H);
+        if (nx1 - nx0 < W * 0.05 || ny1 - ny0 < H * 0.05) return ok(null);
+        var r = function (v) { return Math.round(v * 10000) / 10000; };
+        ok([r(nx0 / W), r(ny0 / H), r((nx1 - nx0) / W), r((ny1 - ny0) / H)]);
+      } catch (e) { ok(null); }
+    };
+    im.onerror = function () { ok(null); };
+    im.src = url;
+  });
+}
 function srcDims(c) { return c.src && c.src[0] && c.src[1] ? c.src : [1920, 1080]; }
 function regionAspect(r, part) { return 1080 / (1920 * (part === "cam" ? r : 1 - r)); }
 // поправить область, чтобы она была внутри кадра; → высота в долях кадра
@@ -1619,7 +1707,12 @@ function onClick(e) {
       return;
     }
     if (act === "trim-reset") { ed.start = c.sel[0]; ed.end = c.sel[1]; haptic(); saveEd(); render(); return; }
-    if (act === "fmt") { ed.format = el.dataset.v; haptic(); saveEd(); render(); return; }
+    if (act === "fmt") {
+      ed.format = el.dataset.v; haptic();
+      if (ed.format === "split") { needCam(c); if (!ed.split) ed.style.y = splitOf(c, ed).r; }
+      saveEd(); render(); return;
+    }
+    if (act === "cam-find") { findCam(c, true); return; }
     if (act === "blur-reset") { ed.zoom = 1.35; ed.bx = 0.5; haptic(); saveEd(); render(); return; }
     if (act === "auto-frame") { ed.auto = !ed.auto; haptic(); saveEd(); render(); return; }
     if (act === "quote") { ed.text = c.quote.slice(0, 70); haptic(); saveEd(); render(); return; }
@@ -1633,7 +1726,8 @@ function onClick(e) {
     if (act === "ai") { askAi(c, el.dataset.v === "refresh" ? "refresh" : "idea"); return; }
     if (act === "ai-auto") { askAi(c, "auto"); return; }
     if (act === "split-reset") { ed.split = null; splitOf(c, ed); haptic(); saveEd(); render(); return; }
-    if (act === "ai-apply") { applyIdea(c, c.ai, true); haptic(); render(); toast(t("aiApplied")); return; }
+    if (act === "ai-apply") { haptic(); applyAndShow(c, c.ai, false); return; }
+    if (act === "ai-undo") { if (S.aiUndo && S.aiUndo.id === c.id) { S.ed = S.aiUndo.ed; S.aiUndo = null; S.aiDone = null; saveEd(); haptic(); render(); } return; }
     if (act === "ai-title") { ed.text = c.ai.titles[Number(el.dataset.v)] || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "shape-reset") {
       Object.keys(SHAPE).forEach(function (k) { ed.style[k] = SHAPE[k][2]; });
