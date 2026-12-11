@@ -127,6 +127,15 @@ h2{margin:0;font-size:17px;font-weight:600}
 .card.tile .meta{padding:0 3px}
 .card.tile .meta.when{padding-bottom:3px}
 .meta.when{color:var(--soft)}
+.aic{background:linear-gradient(165deg,rgba(138,75,255,.18),rgba(255,255,255,.02) 60%);border:1px solid rgba(169,116,255,.28)}
+.aic h2{display:flex;align-items:center;gap:6px}
+.aic .meta{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4}
+.aitl{display:flex;flex-direction:column;gap:6px}
+.aiti{text-align:left;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);font-size:14px;font-weight:600;line-height:1.35}
+.aiti.on{border-color:#b38cff;background:rgba(138,75,255,.22)}
+.aiwait{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft);padding:6px 0}
+.spin{width:18px;height:18px;border-radius:50%;border:2px solid rgba(255,255,255,.15);border-top-color:#b38cff;animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
 .tag.raw{background:rgba(255,255,255,.12);color:var(--soft)}
 .tag.built{background:rgba(47,158,111,.85)}
 .tag.busy{background:rgba(138,75,255,.85)}
@@ -229,7 +238,7 @@ var TX = {
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
     styleTitle: "Стиль плашки", presets: "Готовые", pClassic: "Классика", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
-    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", aiTitle: "ИИ-монтажёр", aiOff: "Не подключён: нужен бесплатный ключ Gemini (секрет GEMINI_API_KEY).", aiHint: "ИИ посмотрит клип со звуком и предложит, где резать, заголовок и формат.", aiIdea: "Идея", aiAuto: "Авто-монтаж", aiMore: "Ещё вариант", aiWait: "ИИ смотрит клип… обычно 10–30 с", aiAutoWait: "ИИ монтирует… потом сразу соберу клип", aiApply: "Применить", aiApplied: "Готово: обрезка, формат и заголовок от ИИ", aiNoVideo: "Без превью — ИИ решал только по тексту.", shape: "Форма плашки", shW: "Длина", shH: "Высота", shR: "Закругление", shL: "Между строк", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
     errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
   },
@@ -274,7 +283,7 @@ var TX = {
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
     styleTitle: "Plate style", presets: "Presets", pClassic: "Classic", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
-    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", aiTitle: "AI editor", aiOff: "Not connected: needs a free Gemini key (secret GEMINI_API_KEY).", aiHint: "AI watches the clip with sound and suggests the cut, a title and the format.", aiIdea: "Idea", aiAuto: "Auto edit", aiMore: "Another take", aiWait: "AI is watching… usually 10–30 s", aiAutoWait: "AI is editing… then I build the clip", aiApply: "Apply", aiApplied: "Done: AI cut, format and title applied", aiNoVideo: "No preview — AI used text only.", shape: "Plate shape", shW: "Width", shH: "Height", shR: "Corners", shL: "Line spacing", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
     errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
   }
@@ -324,6 +333,7 @@ var I = {
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>',
   check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0b0a0f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  spark: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9zM18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
   wand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L15.5 8.5M14 5l.6 1.4L16 7l-1.4.6L14 9l-.6-1.4L12 7l1.4-.6zM18.5 10.5l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/></svg>',
   brush: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5l5 5-7.5 7.5h-5v-5z"/><path d="M7 17l-2.5 2.5"/></svg>',
   person: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3"/><path d="M6.5 19c.8-3 2.9-4.6 5.5-4.6s4.7 1.6 5.5 4.6"/><path d="M3.5 7V4.5h2.5M20.5 7V4.5H18M3.5 17v2.5h2.5M20.5 17v2.5H18"/></svg>',
@@ -814,6 +824,7 @@ function viewEditor() {
     '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' + (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
     '<div class="tlx"><span>0:00</span><b style="color:var(--acc)">' + mmss(ed.start - w0) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start) + " " + t("sec") +
     "</b><span>" + mmss(span) + "</span></div></div>";
+  h += aiCard(c);
   // формат и рамка
   h += '<section class="card pad"><h2>' + t("format") + '</h2><div class="seg two">' + [["wide", "16:9", t("fWideS")], ["crop", "9:16", t("fCropS")], ["blur", "9:16", t("fBlurS")]].map(function (f) {
     return '<button class="' + (ed.format === f[0] ? "on" : "") + '" data-act="fmt" data-v="' + f[0] + '">' + f[1] + "<small>" + f[2] + "</small></button>";
@@ -1090,7 +1101,7 @@ function typing() {
 
 function load() {
   return api("state").then(function (d) {
-    S.streamers = d.streamers; S.jobs = d.jobs; S.stats = d.stats; S.loading = false; S.error = "";
+    S.streamers = d.streamers; S.jobs = d.jobs; S.stats = d.stats; S.loading = false; S.error = ""; S.aiOn = !!d.ai;
     if (d.lang && d.lang !== LANG) { LANG = d.lang; try { localStorage.setItem("uiLang", LANG); } catch (e) {} }
     render();
   }).catch(function (e) { S.loading = false; S.error = e.message; render(); });
@@ -1153,6 +1164,57 @@ function startRun(login, mode, n) {
     render(); schedule();
   }).catch(fail).then(function () { delete S.pending[key]; });
 }
+// ---------------------------------------------------------------------------
+// ИИ-монтажёр (Gemini): смотрит превью, предлагает обрезку, заголовки, формат и место плашки
+function aiCard(c) {
+  if (!S.aiOn) return '<section class="card pad aic"><h2>' + I.spark + t("aiTitle") + '</h2><span class="meta">' + t("aiOff") + "</span></section>";
+  var a = c.ai, busy = S.pending["ai:" + c.id], ed = S.ed;
+  var h = '<section class="card pad aic"><div class="row" style="justify-content:space-between"><h2>' + I.spark + t("aiTitle") + "</h2>" +
+    (a && !busy ? '<button class="chip sm" data-act="ai" data-v="refresh">' + t("aiMore") + "</button>" : "") + "</div>";
+  if (busy) return h + '<div class="aiwait"><span class="spin"></span>' + (busy === "auto" ? t("aiAutoWait") : t("aiWait")) + "</div></section>";
+  if (!a) {
+    return h + '<span class="meta">' + t("aiHint") + "</span>" +
+      '<div class="row" style="gap:8px"><button class="btn ghost" style="flex:1;height:46px" data-act="ai">' + I.spark + t("aiIdea") + "</button>" +
+      (c.vod ? '<button class="btn pri" style="flex:1;height:46px" data-act="ai-auto">' + I.wand + t("aiAuto") + "</button>" : "") + "</div></section>";
+  }
+  var fmt = { crop: t("fCropS"), blur: t("fBlurS"), wide: t("fWideS") }[a.format];
+  h += (a.what ? '<span style="font-size:14px;line-height:1.4">' + esc(a.what) + "</span>" : "") +
+    '<span class="meta">✂️ ' + mmss(a.start - c.win[0]) + " – " + mmss(a.end - c.win[0]) + " · " + Math.round(a.end - a.start) + " " + t("sec") +
+    " · " + (a.format === "wide" ? "16:9" : "9:16") + " " + fmt + (a.why ? " · " + esc(a.why) : "") + "</span>" +
+    '<div class="aitl">' + a.titles.map(function (tt, i) {
+      return '<button class="aiti' + (ed.text === tt ? " on" : "") + '" data-act="ai-title" data-v="' + i + '">' + esc(tt) + "</button>";
+    }).join("") + "</div>" +
+    '<div class="row" style="gap:8px"><button class="btn ghost" style="flex:1;height:46px" data-act="ai-apply">' + t("aiApply") + "</button>" +
+    (c.vod ? '<button class="btn pri" style="flex:1;height:46px" data-act="ai-auto"' + (buildJob(c.id) ? " disabled" : "") + ">" + I.wand + t("aiAuto") + "</button>" : "") + "</div>";
+  return h + (a.video ? "" : '<span class="meta">' + t("aiNoVideo") + "</span>") + "</section>";
+}
+// применить идею: обрезка, формат, место плашки и первый заголовок (если текст ещё пустой или от ИИ)
+function applyIdea(c, a, force) {
+  var ed = S.ed;
+  ed.start = Math.max(c.win[0], Math.min(c.win[1] - 3, a.start));
+  ed.end = Math.min(c.win[1], Math.max(ed.start + 3, a.end));
+  ed.format = a.format;
+  if (a.format === "crop") ed.auto = true;
+  ed.style.pos = a.pos; ed.style.y = POS_Y[a.pos];
+  if (a.titles.length && (force || !ed.text || (c.ai && c.ai.titles.indexOf(ed.text) >= 0))) ed.text = a.titles[0];
+  saveEd();
+}
+function askAi(c, mode) {
+  var key = "ai:" + c.id;
+  if (S.pending[key]) return;
+  if (mode === "auto" && c.ai) { applyIdea(c, c.ai, false); render(); startBuild(); return; }
+  S.pending[key] = mode || "idea";
+  haptic(); render();
+  api("ai", { id: c.id, refresh: mode === "refresh" }).then(function (d) {
+    c.ai = d.ai;
+    delete S.pending[key];
+    if (S.edit !== c.id) return;
+    if (mode === "auto") { applyIdea(c, d.ai, true); render(); startBuild(); return; }
+    if (mode === "refresh") applyIdea(c, d.ai, false);
+    render();
+  }).catch(function (e) { delete S.pending[key]; render(); fail(e); });
+}
+
 function startBuild() {
   var c = clipById(S.edit), ed = S.ed;
   if (!c || S.pending.build) return;
@@ -1396,6 +1458,10 @@ function onClick(e) {
       if (f === "pos") ed.style.y = POS_Y[val];
       haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
     }
+    if (act === "ai") { askAi(c, el.dataset.v === "refresh" ? "refresh" : "idea"); return; }
+    if (act === "ai-auto") { askAi(c, "auto"); return; }
+    if (act === "ai-apply") { applyIdea(c, c.ai, true); haptic(); render(); toast(t("aiApplied")); return; }
+    if (act === "ai-title") { ed.text = c.ai.titles[Number(el.dataset.v)] || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "shape-reset") {
       Object.keys(SHAPE).forEach(function (k) { ed.style[k] = SHAPE[k][2]; });
       haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;

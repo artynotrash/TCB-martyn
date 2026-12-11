@@ -298,3 +298,59 @@ test("clip previews: upload from Actions, signed links, video with ranges", asyn
   await api("clip-remove", { id: "job12301" });
   assert.equal(await env.STATE.get("media:v:job12301"), null);
 });
+
+test("AI idea: video goes to Gemini, answer is cleaned, mapped to stream time and cached", async () => {
+  const { env, api } = setup();
+  assert.equal((await api("ai", { id: "job12301" })).status, 400, "без ключа — понятная ошибка");
+  env.GEMINI_API_KEY = "gk";
+  const secret = await sha256hex(`report:${BOT}`);
+  await worker.fetch(new Request("https://w.example/media?id=job12301&kind=v", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: new Uint8Array(500) }), env, {});
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job12301", login: "lacy", display: "Lacy", video_id: "1", vod: true, win: [1000, 1060], sel: [1015, 1045], pv: true, pv_off: 2,
+      quote: "no way", stream_title: "VEGAS" }) }), env, {});
+  const prev = globalThis.fetch, g = [];
+  let answer = { start: 5, end: 30.04, titles: ['"Он не поверил 😱" #fyp', "", "Вторая"], format: "zzz", pos: "bottom", what: "Лейси в шоке", why: "реакция" };
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes("googleapis")) return prev(url, init);
+    g.push({ u, init });
+    if (u.includes("/upload/v1beta/files")) return new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/up/1" } });
+    if (u.endsWith("/up/1")) return Response.json({ file: { name: "files/f1", uri: "https://gf/f1", state: "ACTIVE" } });
+    if (u.includes("gemini-flash-latest")) return new Response("{}", { status: 404 });
+    if (u.includes(":generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
+    return new Response("{}");
+  };
+  try {
+    const r = await api("ai", { id: "job12301" });
+    assert.equal(r.status, 200);
+    const a = r.data.ai;
+    assert.deepEqual([a.start, a.end], [1007, 1032], "время превью + начало окна + сдвиг превью");
+    assert.deepEqual(a.titles, ["Он не поверил 😱", "Вторая"]);
+    assert.equal(a.format, "crop");
+    assert.equal(a.pos, "bottom");
+    assert.equal(a.model, "gemini-2.5-flash");
+    assert.ok(g.some((x) => x.init.method === "DELETE"), "файл убран из Gemini");
+    const gen = g.find((x) => x.u.includes("gemini-2.5-flash"));
+    const sent = JSON.parse(gen.init.body);
+    assert.equal(sent.contents[0].parts[0].file_data.file_uri, "https://gf/f1");
+    assert.match(sent.contents[0].parts[1].text, /English/, "заголовки на языке стримера");
+    assert.equal(gen.init.headers["x-goog-api-key"], "gk");
+    // второй раз — из памяти, без Gemini
+    const n = g.length;
+    assert.deepEqual((await api("ai", { id: "job12301" })).data.ai.titles, a.titles);
+    assert.equal(g.length, n);
+    assert.equal((await api("clips")).data.clips[0].ai.what, "Лейси в шоке");
+    // лимит — понятное сообщение
+    globalThis.fetch = async (url, init = {}) => String(url).includes(":generateContent")
+      ? Response.json({ error: { message: "Resource exhausted" } }, { status: 429 })
+      : String(url).includes("/upload/") ? new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/up/1" } })
+      : String(url).endsWith("/up/1") ? Response.json({ file: { name: "files/f1", uri: "u", state: "ACTIVE" } }) : prev(url, init);
+    const lim = await api("ai", { id: "job12301", refresh: true });
+    assert.equal(lim.status, 429);
+    assert.match(lim.data.error, /Gemini/);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
