@@ -10,6 +10,8 @@ from pathlib import Path
 import requests
 
 HELIX = "https://api.twitch.tv/helix"
+# Лучший горизонтальный вариант клипа; вертикальный "portrait" от Twitch исключён.
+CLIP_FORMAT = "best[format_id!*=portrait][ext=mp4]/best[format_id!*=portrait]"
 
 
 def parse_twitch_duration(text: str) -> int:
@@ -114,13 +116,18 @@ class Twitch:
 
 
 def download_clip(clip_url: str, dest_dir: Path, name: str) -> Path:
-    """Скачивает клип в лучшем качестве через yt-dlp."""
+    """Скачивает клип в лучшем качестве через yt-dlp.
+
+    Берётся только обычный горизонтальный вариант: у Twitch есть ещё свой
+    вертикальный (format_id "portrait-…") с автоматической обрезкой и
+    впечатанными субтитрами — он нам не нужен.
+    """
     dest_dir.mkdir(parents=True, exist_ok=True)
     template = str(dest_dir / f"{name}.%(ext)s")
     subprocess.run(
         [
             "yt-dlp", "--no-progress", "--no-playlist", "--retries", "5",
-            "-f", "best[ext=mp4]/best", "-o", template, clip_url,
+            "-f", CLIP_FORMAT, "-o", template, clip_url,
         ],
         check=True,
     )

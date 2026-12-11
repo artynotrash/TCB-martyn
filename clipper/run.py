@@ -19,7 +19,7 @@ import requests
 
 from .config import load_config, streamer_settings
 from .detect import Moment, select_viewer_clips
-from .render import render_vertical
+from .render import probe, render_vertical
 from .telegram import Telegram, esc
 from .twitch import Twitch, download_clip, vod_timecode
 
@@ -91,6 +91,9 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
     for idx, m in enumerate(moments, 1):
         try:
             src = download_clip(m.clip["url"], workdir / "src", m.clip["id"])
+            info = probe(src)
+            if info["width"] <= info["height"]:
+                raise RuntimeError("Twitch отдал только вертикальную версию клипа, пропускаю")
             out = workdir / f"{idx:02d}_{login}_{m.clip['id']}.mp4"
             render_vertical(src, out, m.start, m.duration, settings.get("layout", "crop"), config.get("render", {}))
             tg.video(out, caption_for(idx, len(moments), display, m), duration=m.duration)
