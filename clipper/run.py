@@ -12,16 +12,22 @@ import hashlib
 import os
 import sys
 import tempfile
+import time
 import traceback
+from collections import Counter
 from pathlib import Path
 
 import requests
 
 from .config import load_config, streamer_settings
-from .detect import Moment, select_viewer_clips
+from .detect import (Candidate, Event, Moment, chat_events, loudness_events, loudness_series,
+                     merge_candidates, select_viewer_clips, viewer_clip_events)
+from .framing import plan_crop, sample_people
 from .render import probe, render_vertical
+from .speech import Transcriber, snap_bounds, transcript_text
 from .telegram import Telegram, esc
-from .twitch import Twitch, download_clip, vod_stream_url, vod_timecode
+from .twitch import (Twitch, download_chat, download_clip, parse_chat, vod_audio_url, vod_stream_url,
+                     vod_timecode)
 
 
 def env(name: str) -> str:
@@ -68,12 +74,13 @@ def render_from_vod(m: Moment, out: Path, vod_urls: dict, layout: str, render_cf
         return False
 
 
-def report(url: str | None, bot_token: str, streamer: str, clips: int) -> None:
+def report(url: str | None, bot_token: str, streamer: str, clips: int, video_id: str | None = None) -> None:
+    """Сообщает Worker'у итог: для /status и чтобы автозапуск не обработал этот стрим ещё раз."""
     if not url:
         return
     secret = hashlib.sha256(f"report:{bot_token}".encode()).hexdigest()
     try:
-        requests.post(url, json={"streamer": streamer, "clips": clips},
+        requests.post(url, json={"streamer": streamer, "clips": clips, "video_id": video_id},
                       headers={"X-Report-Secret": secret}, timeout=20)
     except requests.RequestException as e:
         print("report failed:", e)
@@ -94,15 +101,161 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
 
     stream, has_vod = tw.last_stream(user["id"], clip_cfg.get("no_vod_lookback_hours", 48))
     clips = tw.clips(user["id"], stream.started, stream.ended)
-    moments = select_viewer_clips(clips, settings, clip_cfg.get("merge_window_sec", 30))
 
-    when = stream.started.strftime("%d.%m %H:%M UTC")
+    sent, video_id = 0, None
     if has_vod:
-        head = f'🎬 <b>{esc(display)}</b> — стрим от {when}: <a href="{stream.vod_url}">{esc(stream.title)}</a>'
-    else:
-        head = (f"🎬 <b>{esc(display)}</b> — запись (VOD) не найдена: удалена, только для подписчиков "
-                f"или стримы не сохраняются. Беру клипы зрителей за последние "
-                f"{clip_cfg.get('no_vod_lookback_hours', 48)} ч.")
+        try:
+            vod_url = vod_stream_url(stream.video_id)
+        except Exception as e:  # noqa: BLE001 — запись только для подписчиков, удалена и т. п.
+            print("VOD недоступен:", e)
+            vod_url = None
+            has_vod = False
+        if vod_url:
+            sent = process_vod(tg, display, stream, clips, vod_url, settings, config, workdir)
+            video_id = stream.video_id
+    if not has_vod:
+        sent = process_clips_only(tg, display, stream, clips, settings, config, workdir)
+    report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, sent, video_id)
+    return sent
+
+
+# ---------------------------------------------------------------------------
+# Этап 2: моменты из записи стрима
+
+def vod_link(video_id: str, seconds: float) -> str:
+    t = vod_timecode(int(seconds))
+    return f'<a href="https://www.twitch.tv/videos/{video_id}?t={t}">VOD {t}</a>'
+
+
+def find_candidates(tg: Telegram, stream, clips: list[dict], settings: dict, config: dict,
+                    workdir: Path) -> tuple[list[Candidate], list[str]]:
+    """Собирает события всех сигналов и возвращает кандидатов + заметки о том, что не сработало."""
+    weights = config.get("signals", {})
+    duration = (stream.ended - stream.started).total_seconds()
+    events: list[Event] = []
+    notes: list[str] = []
+
+    events += viewer_clip_events(clips, stream.video_id, float(weights.get("viewer_clips", 3.0)))
+
+    t0 = time.time()
+    try:
+        chat_file = download_chat(stream.video_id, workdir / "chat.json")
+        messages = parse_chat(chat_file)
+        events += chat_events(messages, duration, config.get("chat", {}), float(weights.get("chat_spike", 2.0)))
+        print(f"чат: {len(messages)} сообщений за {time.time() - t0:.0f} с")
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        notes.append(f"чат не скачался ({str(e)[:80]})")
+
+    t0 = time.time()
+    try:
+        db = loudness_series(vod_audio_url(stream.video_id))
+        events += loudness_events(db, config.get("loudness", {}), float(weights.get("loudness", 1.0)))
+        print(f"громкость: {len(db) / 2 / 3600:.1f} ч звука за {time.time() - t0:.0f} с")
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        notes.append(f"громкость не посчиталась ({str(e)[:80]})")
+
+    kinds = Counter(e.kind for e in events)
+    print("события:", dict(kinds))
+    candidates = merge_candidates(events, settings, config.get("clips", {}).get("merge_window_sec", 30))
+    # «пустые» моменты, где сработала только громкость и слабо, не берём
+    min_score = float(config.get("signals", {}).get("min_score", 1.0))
+    candidates = [c for c in candidates if c.score >= min_score]
+    return candidates, notes
+
+
+def process_vod(tg: Telegram, display: str, stream, clips: list[dict], vod_url: str, settings: dict,
+                config: dict, workdir: Path) -> int:
+    when = stream.started.strftime("%d.%m %H:%M UTC")
+    horizontal = settings.get("layout") == "original"
+    tg.message(f'🎬 <b>{esc(display)}</b> — стрим от {when}: <a href="{stream.vod_url}">{esc(stream.title)}</a>\n'
+               "Ищу моменты по клипам зрителей, чату и громкости. Это займёт 10–30 минут.")
+
+    candidates, notes = find_candidates(tg, stream, clips, settings, config, workdir)
+    top = candidates[: settings["max_clips"]]
+    if not top:
+        tg.message(f"🤷 {esc(display)}: стоящих моментов не нашлось."
+                   + (f"\n⚠️ {'; '.join(notes)}" if notes else ""))
+        return 0
+    info = probe(vod_url)
+    fmt = "горизонтально" if horizontal else "вертикально + сырой фрагмент"
+    tg.message(f"Нашёл {len(candidates)} моментов, присылаю топ-{len(top)} ({fmt})."
+               + (f"\n⚠️ {'; '.join(notes)}" if notes else ""))
+
+    speech_cfg = config.get("speech", {})
+    framing_cfg = config.get("framing", {})
+    render_cfg = config.get("render", {})
+    transcriber = Transcriber(speech_cfg)
+    min_len, max_len = float(settings["min_len"]), float(settings["max_len"])
+    raw_pad = float(config.get("clips", {}).get("raw_padding_sec", 15))
+
+    sent = 0
+    for idx, c in enumerate(top, 1):
+        try:
+            # 1. Речь вокруг момента → границы на паузах
+            words = []
+            try:
+                words = transcriber.words(vod_url, c.start - 15, (c.end - c.start) + 30)
+            except Exception:  # noqa: BLE001 — без речи режем по предварительным границам
+                traceback.print_exc()
+            start, end = snap_bounds(c.start, c.end, words, min_len, max_len, speech_cfg)
+            dur = end - start
+
+            # 2. Рамка по людям (только для вертикали с рамкой)
+            plan = None
+            layout = settings.get("layout", "crop")
+            if layout == "crop":
+                try:
+                    samples = sample_people(vod_url, start, dur, info["width"], info["height"])
+                    plan = plan_crop(samples, info["width"], info["height"], framing_cfg)
+                except Exception:  # noqa: BLE001 — без детектора рамка по центру
+                    traceback.print_exc()
+
+            # 3. Готовый клип
+            out = workdir / f"{idx:02d}_clip.mp4"
+            render_vertical(vod_url, out, start, dur, layout, render_cfg, crop_plan=plan, info=info)
+            lines = [f"<b>#{idx}/{len(top)} · {esc(display)}</b> · ⭐ {c.score:.1f}",
+                     f"📍 {vod_link(stream.video_id, start)} · ⏱ {dur:.0f} с",
+                     f"📈 {esc(c.describe())}"]
+            said = transcript_text(words, start, end)
+            if said:
+                lines.append(f"💬 «{esc(said)}»")
+            if c.clip:
+                lines.append(f'🔗 <a href="{c.clip["url"]}">клип зрителей</a>')
+            if plan is not None and plan.check_frame:
+                lines.append("⚠️ проверь кадр: люди не поместились в рамку")
+            dims = probe(out)
+            tg.video(out, "\n".join(lines), width=dims["width"], height=dims["height"], duration=dur)
+
+            # 4. Сырой фрагмент: те же границы ±15 с, горизонтально
+            if not horizontal:
+                raw_start = max(0.0, start - raw_pad)
+                raw_dur = (end + raw_pad) - raw_start
+                raw = workdir / f"{idx:02d}_raw.mp4"
+                render_vertical(vod_url, raw, raw_start, raw_dur, "original", render_cfg, info=info)
+                rd = probe(raw)
+                tg.video(raw, f"#{idx} · сырой фрагмент (±{raw_pad:.0f} с) · {vod_link(stream.video_id, raw_start)}",
+                         width=rd["width"], height=rd["height"], duration=raw_dur)
+            sent += 1
+        except Exception as e:  # noqa: BLE001 — один сломанный момент не останавливает остальные
+            traceback.print_exc()
+            tg.message(f"⚠️ Момент #{idx} ({vod_link(stream.video_id, c.start)}) не получился: "
+                       f"{esc(str(e)[:300])}")
+    tg.message(f"✅ {esc(display)}: готово, отправлено {sent} из {len(top)}.")
+    return sent
+
+
+# ---------------------------------------------------------------------------
+# Записи нет: только клипы зрителей (как на этапе 1)
+
+def process_clips_only(tg: Telegram, display: str, stream, clips: list[dict], settings: dict,
+                       config: dict, workdir: Path) -> int:
+    clip_cfg = config.get("clips", {})
+    moments = select_viewer_clips(clips, settings, clip_cfg.get("merge_window_sec", 30))
+    head = (f"🎬 <b>{esc(display)}</b> — запись (VOD) недоступна: удалена, только для подписчиков "
+            f"или стримы не сохраняются. Работаю только по клипам зрителей за последние "
+            f"{clip_cfg.get('no_vod_lookback_hours', 48)} ч.")
     if not moments:
         tg.message(head + f"\n\nКлипов зрителей длиннее {settings['min_len']} с не нашлось "
                           f"(всего клипов: {len(clips)}).")
@@ -115,10 +268,10 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
     layout, render_cfg = settings.get("layout", "crop"), config.get("render", {})
     for idx, m in enumerate(moments, 1):
         try:
-            out = workdir / f"{idx:02d}_{login}_{m.clip['id']}.mp4"
+            out = workdir / f"{idx:02d}_{m.clip['id']}.mp4"
             note = ""
             if not render_from_vod(m, out, vod_urls, layout, render_cfg):
-                # Запасной путь: файл самого клипа. В него Twitch впечатывает субтитры,
+                # Файл самого клипа. В него Twitch впечатывает субтитры,
                 # если автор клипа их включил, — чистой версии у клипа нет.
                 src = download_clip(m.clip["url"], workdir / "src", m.clip["id"])
                 info = probe(src)
@@ -130,10 +283,9 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
             tg.video(out, caption_for(idx, len(moments), display, m) + note,
                      width=dims["width"], height=dims["height"], duration=m.duration)
             sent += 1
-        except Exception as e:  # один сломанный клип не должен останавливать остальные
+        except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             tg.message(f"⚠️ Клип #{idx} ({esc(m.clip.get('url'))}) не получился: {esc(str(e)[:300])}")
-    report(report_url, os.environ.get("TELEGRAM_BOT_TOKEN", ""), login, sent)
     tg.message(f"✅ {esc(display)}: готово, отправлено {sent} из {len(moments)}.")
     return sent
 

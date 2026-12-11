@@ -1,7 +1,7 @@
 // Тесты Worker без сети: Telegram, GitHub и Twitch подменяются заглушкой fetch.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { parseTwitchLogins, applySetting, sha256hex, DEFAULT_SETTINGS } from "../src/index.js";
+import worker, { parseTwitchLogins, applySetting, sha256hex, DEFAULT_SETTINGS, shouldAutoRun, autoRun, parseTwitchDuration } from "../src/index.js";
 
 class MemKV {
   constructor() { this.m = new Map(); }
@@ -115,4 +115,59 @@ test("/top5 runs top-5 horizontally without changing saved settings", async () =
   calls.length = 0;
   await tgUpdate(env, msg("/top50 lacy"));
   assert.ok(!calls.some((c) => c.url.includes("/dispatches")));
+});
+
+test("shouldAutoRun rules", () => {
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  const v = { id: "77", created_at: "2026-12-11T06:00:00Z", duration: "5h30m0s" }; // кончился в 11:30
+  assert.equal(parseTwitchDuration("1h2m3s"), 3723);
+  assert.equal(shouldAutoRun(v, false, null, now), "77");
+  assert.equal(shouldAutoRun(v, true, null, now), null, "в эфире");
+  assert.equal(shouldAutoRun(v, false, "77", now), null, "уже обработан");
+  assert.equal(shouldAutoRun(v, false, null, Date.parse("2026-12-11T11:35:00Z")), null, "только что кончился");
+  assert.equal(shouldAutoRun(v, false, null, Date.parse("2026-12-13T12:00:00Z")), null, "старый");
+  assert.equal(shouldAutoRun(null, false, null, now), null);
+});
+
+test("autoRun dispatches once per finished stream", async () => {
+  const { env } = setup();
+  env.TWITCH_CLIENT_ID = "cid"; env.TWITCH_CLIENT_SECRET = "sec"; env.WORKER_URL = "https://w.example/";
+  await env.STATE.put("streamers", JSON.stringify({
+    lacy: { display: "Lacy", enabled: true, settings: {} },
+    off: { display: "Off", enabled: false, settings: {}, id: "3" },
+    live: { display: "Live", enabled: true, settings: {}, id: "2" },
+  }));
+  await env.STATE.put("twitch_token", "tok");
+  const calls = [];
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  globalThis.fetch = async (url, init = {}) => {
+    url = String(url);
+    calls.push({ url, body: init.body && typeof init.body === "string" ? JSON.parse(init.body) : null });
+    if (url.includes("/helix/users")) return Response.json({ data: [{ login: "lacy", id: "1" }] });
+    if (url.includes("/helix/streams")) return Response.json({ data: [{ user_id: "2" }] });
+    if (url.includes("/helix/videos")) {
+      return Response.json({ data: [{ id: url.includes("user_id=1") ? "900" : "901", created_at: "2026-12-11T06:00:00Z", duration: "5h0m0s" }] });
+    }
+    if (url.includes("/dispatches")) return new Response(null, { status: 204 });
+    return Response.json({ ok: true, result: {} });
+  };
+  assert.deepEqual(await autoRun(env, now), ["lacy"]);
+  const d = calls.find((c) => c.url.includes("/dispatches"));
+  assert.equal(d.body.inputs.streamer, "lacy");
+  assert.equal(d.body.inputs.report_url, "https://w.example/report");
+  assert.equal(await env.STATE.get("processed:lacy"), "900");
+  assert.equal((await env.STATE.get("streamers", "json")).lacy.id, "1");
+  assert.ok(!calls.some((c) => c.url.includes("user_id=3")), "выключенный не проверяется");
+  // следующий час — та же запись уже помечена
+  assert.deepEqual(await autoRun(env, now + 3600e3), []);
+});
+
+test("report marks the stream as processed", async () => {
+  const { env } = setup();
+  const secret = await sha256hex(`report:${env.TELEGRAM_BOT_TOKEN}`);
+  await worker.fetch(new Request("https://w.example/report", {
+    method: "POST", headers: { "X-Report-Secret": secret },
+    body: JSON.stringify({ streamer: "lacy", clips: 2, video_id: "555" }),
+  }), env, {});
+  assert.equal(await env.STATE.get("processed:lacy"), "555");
 });

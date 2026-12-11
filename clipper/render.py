@@ -38,7 +38,7 @@ def crop_window(src_w: int, src_h: int, center_x: float | None = None) -> tuple[
 
 
 def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920,
-                 blur_zoom: float = 1.35) -> str:
+                 blur_zoom: float = 1.35, crop_plan=None, sendcmd_file: str | None = None) -> str:
     if layout == "original":
         # Горизонтальный кадр как в стриме, без обрезки (команда /topN): не больше 1920×1080.
         return ("[0:v]scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
@@ -53,7 +53,14 @@ def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: 
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]"
         )
     w, h, x = crop_window(src_w, src_h)
-    return f"[0:v]crop={w}:{h}:{x}:0,scale={out_w}:{out_h}:flags=lanczos,setsar=1,format=yuv420p[v]"
+    tail = f"scale={out_w}:{out_h}:flags=lanczos,setsar=1,format=yuv420p[v]"
+    if crop_plan is not None and crop_plan.keyframes:
+        x0 = int(round(crop_plan.keyframes[0][1] / 2) * 2)
+        if crop_plan.static or not sendcmd_file:
+            return f"[0:v]crop={w}:{h}:{x0}:0,{tail}"
+        # рамка едет: x меняется командами sendcmd по кадрам
+        return f"[0:v]sendcmd=f='{sendcmd_file}',crop@track=w={w}:h={h}:x={x0}:y=0,{tail}"
+    return f"[0:v]crop={w}:{h}:{x}:0,{tail}"
 
 
 def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 128, max_kbps: int = 8000) -> int:
@@ -63,13 +70,22 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
     return int(max(500, min(max_kbps, budget_kbps - audio_kbps)))
 
 
-def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict) -> Path:
-    info = probe(src)
+def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict,
+                    crop_plan=None, info: dict | None = None) -> Path:
+    """Рендер отрезка [start, start+duration] исходника. crop_plan (framing.CropPlan) —
+    куда ставить рамку 9:16 в режиме crop; без него рамка по центру."""
+    info = info or probe(src)
     out_w, out_h = cfg.get("width", 1080), cfg.get("height", 1920)
     max_mb = cfg.get("max_file_mb", 48)
     audio_kbps = cfg.get("audio_kbps", 128)
     kbps = video_bitrate_kbps(duration, max_mb, audio_kbps, cfg.get("max_video_kbps", 8000))
-    vf = video_filter(info["width"], info["height"], layout, out_w, out_h, cfg.get("blur_zoom", 1.35))
+    sendcmd_file = None
+    if layout == "crop" and crop_plan is not None and not crop_plan.static:
+        from .framing import sendcmd_script
+        sendcmd_file = str(dst.with_suffix(".cmd"))
+        Path(sendcmd_file).write_text(sendcmd_script(crop_plan, duration))
+    vf = video_filter(info["width"], info["height"], layout, out_w, out_h, cfg.get("blur_zoom", 1.35),
+                      crop_plan if layout == "crop" else None, sendcmd_file)
 
     for _ in range(3):
         cmd = [

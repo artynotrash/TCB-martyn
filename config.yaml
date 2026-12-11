@@ -6,12 +6,14 @@ defaults:
   min_len: 15          # минимальная длина клипа, секунд
   max_len: 60          # максимальная длина клипа, секунд
   max_clips: 8         # сколько клипов присылать за стрим
+  target_len: 30       # длина момента до уточнения по речи, секунд
   lang: en             # язык заголовков (этап 3)
   layout: crop         # crop — кадр 9:16 на всю высоту; blur — широкий кадр с размытыми полосами
 
 clips:
   merge_window_sec: 30   # клипы зрителей ближе 30 с друг к другу считаются одним моментом
   no_vod_lookback_hours: 48  # если VOD нет — берём клипы за последние N часов
+  raw_padding_sec: 15    # сырой фрагмент = границы клипа ±15 с
 
 render:
   width: 1080
@@ -22,16 +24,43 @@ render:
   audio_kbps: 128
   preset: veryfast
 
-# Ниже — заготовки для следующих этапов (пока не используются).
-signals:               # веса сигналов при поиске моментов (этап 2)
-  viewer_clips: 3.0
-  chat_spike: 2.0
-  loudness: 1.0
-  speech: 1.0
+signals:               # вес каждого сигнала при отборе моментов
+  viewer_clips: 3.0    # клипы зрителей — самый надёжный
+  chat_spike: 2.0      # всплеск чата
+  loudness: 1.0        # скачок громкости
+  min_score: 1.0       # момент слабее этого не присылаем
+
 chat:
-  spike_window_sec: 10
-  spike_ratio: 3.0
-  reaction_emotes: [KEKW, LUL, OMEGALUL, Pog, PogChamp, W, L, "?"]
+  spike_window_sec: 10   # окно подсчёта сообщений
+  spike_ratio: 3.0       # всплеск = сообщений в окне в 3 раза больше среднего
+  min_messages: 5        # и не меньше 5 сообщений в окне
+  reaction_lag_sec: 4    # чат реагирует с задержкой — момент чуть раньше всплеска
+  emote_bonus: 0.5       # бонус за долю эмоутов-реакций
+  reaction_emotes: [KEKW, LUL, LULW, OMEGALUL, Pog, PogChamp, POGGERS, PogU, W, L, "?", "??", "???",
+                    LMAO, LOL, monkaS, monkaW, Sadge, ICANT, Aware, WAYTOODANK, "D:", "+1", "-1"]
+
+loudness:
+  threshold_db: 9        # скачок = на 9 дБ громче фона
+  min_level_db: -40      # тише этого не считается (тишина + щелчок)
+  baseline_sec: 120      # фон = медиана громкости за 2 минуты вокруг
+
+speech:
+  model: small           # faster-whisper: tiny | base | small | medium (крупнее — точнее и медленнее)
+  language: ""           # пусто = определить автоматически; можно en, ru…
+  threads: 4
+  min_pause: 0.3         # пауза между словами, на которой можно резать, секунд
+  start_back: 4          # начало можно сдвинуть на паузу раньше на 4 с…
+  start_fwd: 2           # …или позже на 2 с
+  end_back: 2            # конец — раньше на 2 с…
+  end_fwd: 5             # …или позже на 5 с, чтобы договорить фразу
+
+framing:
+  min_person_height: 0.3 # люди ниже 30% кадра не учитываются (камера в углу, фон)
+  static_spread: 0.3     # если люди сдвигаются меньше 30% ширины рамки — рамка стоит
+  deadzone: 0.12         # рамка не едет, пока цель в пределах 12% от центра рамки
+  max_speed: 0.5         # скорость рамки, долей её ширины в секунду
+  smoothing: 0.35        # сглаживание движения (0–1, меньше = плавнее)
+
 ai:
   provider: gemini     # этап 3: gemini | claude (новый файл-провайдер)
   model: gemini-flash-latest

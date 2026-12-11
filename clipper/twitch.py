@@ -148,3 +148,45 @@ def vod_stream_url(video_id: str) -> str:
     if not out:
         raise RuntimeError("yt-dlp не вернул ссылку на запись")
     return out[0]
+
+
+def vod_audio_url(video_id: str) -> str:
+    """Ссылка только на звук записи стрима — для анализа громкости (в разы меньше видео)."""
+    out = subprocess.run(
+        ["yt-dlp", "--no-playlist", "-g", "-f", "Audio_Only/bestaudio/worst",
+         f"https://www.twitch.tv/videos/{video_id}"],
+        check=True, capture_output=True, text=True, timeout=120,
+    ).stdout.strip().splitlines()
+    if not out:
+        raise RuntimeError("yt-dlp не вернул ссылку на звук записи")
+    return out[0]
+
+
+def download_chat(video_id: str, dest: Path, timeout: int = 1800) -> Path:
+    """Чат записи стрима через TwitchDownloaderCLI (ставится в workflow; путь — TWITCH_DOWNLOADER)."""
+    import os
+    cli = os.environ.get("TWITCH_DOWNLOADER", "TwitchDownloaderCLI")
+    dest.unlink(missing_ok=True)
+    subprocess.run([cli, "chatdownload", "--id", str(video_id), "-o", str(dest)],
+                   check=True, timeout=timeout, stdout=subprocess.DEVNULL)
+    if not dest.exists():
+        raise RuntimeError("TwitchDownloaderCLI не создал файл чата")
+    return dest
+
+
+def parse_chat(path: Path) -> list[tuple[float, str]]:
+    """JSON чата TwitchDownloader → [(секунда от начала записи, текст)]."""
+    import json
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    out = []
+    for c in data.get("comments", []):
+        t = c.get("content_offset_seconds")
+        msg = c.get("message") or {}
+        text = msg.get("body")
+        if text is None:
+            text = "".join(fr.get("text", "") for fr in msg.get("fragments") or [])
+        if t is not None:
+            out.append((float(t), text or ""))
+    out.sort()
+    return out

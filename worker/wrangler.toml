@@ -12,3 +12,7 @@ id = "__KV_ID__"
 
 [observability]
 enabled = true
+
+# Автозапуск: раз в час Worker проверяет, не закончился ли стрим у включённых стримеров.
+[triggers]
+crons = ["23 * * * *"]
