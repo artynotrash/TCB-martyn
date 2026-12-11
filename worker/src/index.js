@@ -747,6 +747,9 @@ export function cleanClip(b) {
   };
 }
 
+// форма плашки (как в plate.py): поля по бокам и сверху-снизу, закругление, межстрочный интервал
+const PLATE_SHAPE = { px: [0.2, 3, 0.6], py: [0.05, 1.5, 0.34], rad: [0, 1, 0.38], lh: [0.8, 2.2, 1.22] };
+
 export function cleanStyle(st) {
   const s = st || {};
   const w = [500, 800, 900].includes(Number(s.weight)) ? Number(s.weight) : 800;
@@ -758,6 +761,10 @@ export function cleanStyle(st) {
     outline: Math.max(0, Math.min(2, Math.round(num(s.outline)))),
     pos: ["top", "middle", "bottom"].includes(s.pos) ? s.pos : "top",
     y: Number.isFinite(Number(s.y)) && s.y !== null && s.y !== "" ? Math.max(0.05, Math.min(0.95, Number(s.y))) : null,
+    ...Object.fromEntries(Object.entries(PLATE_SHAPE).map(([k, [lo, hi, d]]) => {
+      const v = s[k] === undefined || s[k] === null || s[k] === "" ? d : Number(s[k]);
+      return [k, Number.isFinite(v) ? Math.round(Math.max(lo, Math.min(hi, v)) * 1000) / 1000 : d];
+    })),
   };
 }
 

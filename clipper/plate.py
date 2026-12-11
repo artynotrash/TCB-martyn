@@ -8,6 +8,9 @@
     outline  — обводка текста: 0 | 1 (тонкая) | 2 (толстая); цвет — контрастный к тексту
     pos      — где плашка: top | middle | bottom
     y        — центр плашки по высоте, доля кадра 0.05–0.95 (ползунок); если есть — важнее pos
+    px, py   — поля плашки слева-справа и сверху-снизу, в долях размера шрифта (длина и высота плашки)
+    rad      — закругление углов: 0 — прямые, 1 — полностью круглые края
+    lh       — межстрочный интервал, в долях размера шрифта
 
 Шрифт Montserrat (OFL, лежит в clipper/fonts) — кириллица и латиница, толщина 100–900.
 Эмодзи рисуются цветным шрифтом Noto Color Emoji, если он есть в системе.
@@ -30,6 +33,8 @@ COLORS = {
     "yellow": (255, 210, 31), "red": (255, 59, 78),
 }
 DEFAULT_STYLE = {"bg": "white", "opacity": 100, "color": "black", "weight": 800, "outline": 0, "pos": "top"}
+# форма плашки: (меньше, больше, по умолчанию)
+SHAPE = {"px": (0.2, 3.0, 0.6), "py": (0.05, 1.5, 0.34), "rad": (0.0, 1.0, 0.38), "lh": (0.8, 2.2, 1.22)}
 MAX_CHARS = 70
 MAX_LINES = 2
 # центр плашки по высоте, доля кадра: вертикальный кадр / горизонтальный
@@ -64,6 +69,12 @@ def clean_style(style: dict | None) -> dict:
         s["y"] = max(0.05, min(0.95, float(s.get("y"))))
     except (TypeError, ValueError):
         s["y"] = None
+    for k, (lo, hi, default) in SHAPE.items():
+        try:
+            v = float(s.get(k, default))
+            s[k] = round(max(lo, min(hi, v)), 3) if v == v else default
+        except (TypeError, ValueError):
+            s[k] = default
     return s
 
 
@@ -170,9 +181,11 @@ def render_plate(text: str, style: dict | None, out_w: int, out_h: int, dst: Pat
     s = clean_style(style)
     lines, size = layout(text, out_w, out_h, s["weight"])
     font = _font(size, s["weight"])
-    line_h = round(size * 1.22)
-    pad_x, pad_y = round(size * 0.6), round(size * 0.34)
+    line_h = round(size * s["lh"])
     widths = [_width(ln, font, size) for ln in lines]
+    # длинная плашка не шире кадра (почти до краёв)
+    pad_x = round(max(0, min(size * s["px"], (out_w * 0.98 - max(widths)) / 2)))
+    pad_y = round(size * s["py"])
     box_w = round(max(widths)) + 2 * pad_x
     box_h = line_h * len(lines) + 2 * pad_y
     vertical = out_h > out_w
@@ -183,7 +196,7 @@ def render_plate(text: str, style: dict | None, out_w: int, out_h: int, dst: Pat
     img = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     if s["bg"] != "none" and s["opacity"] > 0:
-        r = round(size * 0.36)
+        r = round(s["rad"] * min(box_w, box_h) / 2)
         draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=r,
                                fill=(*COLORS[s["bg"]], round(255 * s["opacity"] / 100)))
 
