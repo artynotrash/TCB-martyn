@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 
-def probe(path: Path) -> dict:
+def probe(path: Path | str) -> dict:
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
         check=True, capture_output=True, text=True,
@@ -57,7 +57,7 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
     return int(max(500, min(max_kbps, budget_kbps - audio_kbps)))
 
 
-def render_vertical(src: Path, dst: Path, start: float, duration: float, layout: str, cfg: dict) -> Path:
+def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict) -> Path:
     info = probe(src)
     out_w, out_h = cfg.get("width", 1080), cfg.get("height", 1920)
     max_mb = cfg.get("max_file_mb", 48)

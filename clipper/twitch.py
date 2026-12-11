@@ -12,6 +12,8 @@ import requests
 HELIX = "https://api.twitch.tv/helix"
 # Лучший горизонтальный вариант клипа; вертикальный "portrait" от Twitch исключён.
 CLIP_FORMAT = "best[format_id!*=portrait][ext=mp4]/best[format_id!*=portrait]"
+# Запись стрима (VOD): видео не выше 1080p.
+VOD_FORMAT = "best[height<=1080][vcodec!=none]/best[vcodec!=none]"
 
 
 def parse_twitch_duration(text: str) -> int:
@@ -135,3 +137,14 @@ def download_clip(clip_url: str, dest_dir: Path, name: str) -> Path:
     if not files:
         raise RuntimeError(f"yt-dlp ничего не скачал: {clip_url}")
     return files[0]
+
+
+def vod_stream_url(video_id: str) -> str:
+    """Прямая ссылка на поток записи стрима (HLS). ffmpeg читает из неё только нужный отрезок."""
+    out = subprocess.run(
+        ["yt-dlp", "--no-playlist", "-g", "-f", VOD_FORMAT, f"https://www.twitch.tv/videos/{video_id}"],
+        check=True, capture_output=True, text=True, timeout=120,
+    ).stdout.strip().splitlines()
+    if not out:
+        raise RuntimeError("yt-dlp не вернул ссылку на запись")
+    return out[0]
