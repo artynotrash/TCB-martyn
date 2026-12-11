@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import json
 import time
 from pathlib import Path
 
@@ -36,12 +37,17 @@ class Telegram:
         return self._call("sendMessage", chat_id=self.chat_id, text=text, parse_mode="HTML",
                           disable_web_page_preview="true")
 
-    def video(self, path: Path, caption: str, width: int = 1080, height: int = 1920, duration: float = 0) -> dict:
+    def video(self, path: Path, caption: str, width: int = 1080, height: int = 1920, duration: float = 0,
+              reply_to: int | None = None) -> dict:
+        """reply_to — id сообщения, ответом на которое прислать видео (готовый клип → его сырой фрагмент)."""
+        extra = {}
+        if reply_to:
+            extra["reply_parameters"] = json.dumps({"message_id": int(reply_to), "allow_sending_without_reply": True})
         with open(path, "rb") as f:
             return self._call(
                 "sendVideo",
                 files={"video": (path.name, f, "video/mp4")},
                 chat_id=self.chat_id, caption=caption[:1024], parse_mode="HTML",
                 width=str(width), height=str(height), duration=str(int(round(duration))),
-                supports_streaming="true",
+                supports_streaming="true", **extra,
             )

@@ -4,6 +4,7 @@
 //   POST /telegram  — webhook Telegram (команды и кнопки), отвечает только владельцу;
 //   POST /report    — отчёт от GitHub Actions (сколько клипов отправлено), для /status;
 //   POST /progress  — ход обработки от GitHub Actions (этапы, «клип 3 из 8») для мини-приложения;
+//   POST /clip      — данные отправленного клипа от GitHub Actions (вкладка «Клипы», редактор);
 //   GET  /app       — мини-приложение Telegram (страница), /api/* — его запросы;
 //   GET  /          — проверка, что Worker жив.
 //
@@ -13,6 +14,8 @@
 //   twitch_token        — app access token Twitch (с TTL)
 //   jobs                — JSON [id, …] последних задач, новые первыми
 //   job:<id>            — JSON задачи: кто, что, этапы, статус (живёт 3 дня)
+//   clips               — JSON [клип, …] последних 100 отправленных клипов, новые первыми
+//   ui_lang             — язык приложения и сообщений бота: ru | en
 //
 // Секреты (заливаются автоматически из GitHub Secrets при деплое):
 //   TELEGRAM_BOT_TOKEN, TELEGRAM_OWNER_ID, GH_DISPATCH_TOKEN,
@@ -20,6 +23,7 @@
 // Переменные: GITHUB_REPO (owner/repo), GITHUB_REF (ветка, обычно main).
 
 import { APP_HTML } from "./app.js";
+import { tr, UI_LANGS } from "./i18n.js";
 
 export const DEFAULT_SETTINGS = {
   min_len: 15, // секунд
@@ -51,6 +55,9 @@ export default {
       }
       if (request.method === "POST" && url.pathname === "/progress") {
         return await handleProgress(request, env);
+      }
+      if (request.method === "POST" && url.pathname === "/clip") {
+        return await handleClip(request, env);
       }
       if (url.pathname === "/app") {
         return new Response(APP_HTML, {
@@ -118,6 +125,11 @@ async function saveStreamers(env, streamers) {
 
 function settingsOf(entry) {
   return { ...DEFAULT_SETTINGS, ...((entry && entry.settings) || {}) };
+}
+
+export async function getLang(env) {
+  const v = await env.STATE.get("ui_lang");
+  return UI_LANGS.includes(v) ? v : "ru";
 }
 
 async function bumpStats(env, field, by = 1) {
@@ -253,43 +265,29 @@ export function listKeyboard(streamers) {
   return { inline_keyboard: rows };
 }
 
-function listText(streamers) {
+function listText(streamers, t = tr("ru")) {
   const n = Object.keys(streamers).length;
-  if (!n) {
-    return "Список пуст. Пришли ссылку вида <code>twitch.tv/ник</code>, чтобы добавить стримера.";
-  }
+  if (!n) return t("list_empty");
   const on = Object.values(streamers).filter((s) => s.enabled).length;
-  return (
-    `<b>Стримеры</b> (${on} из ${n} включены)\n` +
-    "Нажми на имя, чтобы включить ✅ или выключить ⬜ нарезку. ⚙️ — настройки."
-  );
+  return t("list_head", on, n);
 }
 
-export function settingsText(login, entry) {
-  const s = settingsOf(entry);
-  const layout = s.layout === "blur" ? "широкий кадр + размытые полосы" : "кадр 9:16 на всю высоту";
-  return (
-    `⚙️ <b>${escapeHtml((entry && entry.display) || login)}</b> ` +
-    `(${entry && entry.enabled ? "✅ нарезка включена" : "⬜ нарезка выключена"})\n\n` +
-    `Длина клипа: <b>${s.min_len}–${s.max_len} с</b>\n` +
-    `Максимум клипов за стрим: <b>${s.max_clips}</b>\n` +
-    `Язык заголовков: <b>${s.lang}</b>\n` +
-    `Вёрстка: <b>${layout}</b>`
-  );
+export function settingsText(login, entry, t = tr("ru")) {
+  return t("settings_text", (entry && entry.display) || login, !!(entry && entry.enabled), settingsOf(entry));
 }
 
-export function settingsKeyboard(login, entry) {
+export function settingsKeyboard(login, entry, t = tr("ru")) {
   const s = settingsOf(entry);
   const b = (text, field, op) => ({ text, callback_data: `s|${login}|${field}|${op}` });
   return {
     inline_keyboard: [
-      [b("Мин. −5 с", "min_len", "-5"), b(`мин ${s.min_len}`, "noop", "0"), b("Мин. +5 с", "min_len", "+5")],
-      [b("Макс. −5 с", "max_len", "-5"), b(`макс ${s.max_len}`, "noop", "0"), b("Макс. +5 с", "max_len", "+5")],
-      [b("Клипов −1", "max_clips", "-1"), b(`${s.max_clips} шт`, "noop", "0"), b("Клипов +1", "max_clips", "+1")],
-      [b(`Язык: ${s.lang} ▸`, "lang", "next"), b(s.layout === "blur" ? "Вёрстка: размытие ▸" : "Вёрстка: 9:16 ▸", "layout", "next")],
+      [b(t("kb_min", "−5"), "min_len", "-5"), b(t("kb_min_v", s.min_len), "noop", "0"), b(t("kb_min", "+5"), "min_len", "+5")],
+      [b(t("kb_max", "−5"), "max_len", "-5"), b(t("kb_max_v", s.max_len), "noop", "0"), b(t("kb_max", "+5"), "max_len", "+5")],
+      [b(t("kb_clips", "−1"), "max_clips", "-1"), b(t("kb_clips_v", s.max_clips), "noop", "0"), b(t("kb_clips", "+1"), "max_clips", "+1")],
+      [b(t("kb_lang", s.lang), "lang", "next")],
       [
-        { text: "▶️ Запустить сейчас", callback_data: `r|${login}` },
-        { text: "🗑 Удалить", callback_data: `d|${login}` },
+        { text: t("kb_run"), callback_data: `r|${login}` },
+        { text: t("kb_delete"), callback_data: `d|${login}` },
       ],
     ],
   };
@@ -305,19 +303,6 @@ export function applySetting(settings, field, op) {
   else if (field === "layout") s.layout = s.layout === "blur" ? "crop" : "blur";
   return s;
 }
-
-const HELP = [
-  "<b>Нарезчик стримов Twitch</b> — этап 1: клипы зрителей → вертикальные видео.",
-  "",
-  "• Пришли ссылку <code>twitch.tv/ник</code> — добавлю стримера (нарезка сразу включена).",
-  "• /list — список стримеров с галочками ✅ / ⬜.",
-  "• /settings ник — длина клипа, сколько клипов, язык, вёрстка.",
-  "• /run ник 12 — нарезать 12 моментов последнего стрима (от 1 до 30; без числа — по настройкам). Ищет по чату, громкости и речи, клипы зрителей не учитывает.",
-  "• /top5 ник — 5 самых просматриваемых клипов зрителей за последний стрим, горизонтально и без титров (можно /top3, /top7, /top10…).",
-  "• /status — что сейчас в обработке и сколько клипов за сегодня.",
-  "• /app — открыть мини-приложение (или кнопка «App» слева от поля ввода).",
-  "• /example — появится на этапе 4.",
-].join("\n");
 
 // ---------------------------------------------------------------------------
 // Обработчики
@@ -345,37 +330,38 @@ async function handleTelegram(request, env, url) {
 
 async function handleMessage(env, origin, msg) {
   const chatId = msg.chat.id;
+  const t = tr(await getLang(env));
   const text = (msg.text || msg.caption || "").trim();
   const [rawCmd, ...args] = text.split(/\s+/);
   const cmd = rawCmd.startsWith("/") ? rawCmd.split("@")[0].toLowerCase() : "";
   const argLogin = args[0] ? (parseTwitchLogins(args[0])[0] || args[0].replace(/^@/, "").toLowerCase()) : "";
 
   if (cmd === "/start" || cmd === "/help" || cmd === "/app") {
-    return send(env, chatId, cmd === "/app" ? "Нарезчик в приложении 👇" : HELP, {
-      reply_markup: { inline_keyboard: [[{ text: "Открыть приложение", web_app: { url: `${origin}/app` } }]] },
+    return send(env, chatId, cmd === "/app" ? t("app_intro") : t("help"), {
+      reply_markup: { inline_keyboard: [[{ text: t("open_app"), web_app: { url: `${origin}/app` } }]] },
     });
   }
 
   if (cmd === "/list") {
     const streamers = await loadStreamers(env);
-    return send(env, chatId, listText(streamers), { reply_markup: listKeyboard(streamers) });
+    return send(env, chatId, listText(streamers, t), { reply_markup: listKeyboard(streamers) });
   }
 
   if (cmd === "/settings") {
     const streamers = await loadStreamers(env);
     if (!argLogin) {
-      return send(env, chatId, "Напиши так: <code>/settings ник</code>. Или открой /list и нажми ⚙️.");
+      return send(env, chatId, t("settings_usage"));
     }
-    if (!streamers[argLogin]) return send(env, chatId, `Стримера <b>${escapeHtml(argLogin)}</b> нет в списке.`);
-    return send(env, chatId, settingsText(argLogin, streamers[argLogin]), {
-      reply_markup: settingsKeyboard(argLogin, streamers[argLogin]),
+    if (!streamers[argLogin]) return send(env, chatId, t("not_in_list", argLogin));
+    return send(env, chatId, settingsText(argLogin, streamers[argLogin], t), {
+      reply_markup: settingsKeyboard(argLogin, streamers[argLogin], t),
     });
   }
 
   if (cmd === "/run") {
     const n = args[1] ? Math.round(Number(args[1])) : null;
     if (n !== null && !(n >= 1 && n <= MAX_CUT)) {
-      return send(env, chatId, `Число клипов — от 1 до ${MAX_CUT}. Пример: <code>/run ник 12</code>`);
+      return send(env, chatId, t("run_range", MAX_CUT));
     }
     return runCommand(env, origin, chatId, argLogin, n ? { max_clips: n } : null);
   }
@@ -384,64 +370,61 @@ async function handleMessage(env, origin, msg) {
   const top = cmd.match(/^\/top(\d{1,2})$/);
   if (top) {
     const n = Number(top[1]);
-    if (n < 1 || n > 20) return send(env, chatId, "Можно от /top1 до /top20. Пример: <code>/top5 ник</code>");
+    if (n < 1 || n > 20) return send(env, chatId, t("top_range"));
     return runCommand(env, origin, chatId, argLogin, { mode: "top", max_clips: n, layout: "original" });
   }
 
-  if (cmd === "/status") return statusCommand(env, chatId);
+  if (cmd === "/status") return statusCommand(env, chatId, t);
 
-  if (cmd === "/example") {
-    return send(env, chatId, "Профиль стиля по примерам появится на этапе 4. Пока работает этап 1 — клипы зрителей.");
-  }
+  if (cmd === "/example") return send(env, chatId, t("example"));
 
   const logins = parseTwitchLogins(text);
-  if (logins.length) return addStreamers(env, chatId, logins);
+  if (logins.length) return addStreamers(env, chatId, logins, t);
 
-  if (cmd) return send(env, chatId, "Не знаю такую команду.\n\n" + HELP);
-  return send(env, chatId, "Пришли ссылку <code>twitch.tv/ник</code> или команду. /help — подсказка.");
+  if (cmd) return send(env, chatId, t("unknown_cmd") + t("help"));
+  return send(env, chatId, t("fallback"));
 }
 
-async function addStreamers(env, chatId, logins) {
+async function addStreamers(env, chatId, logins, t = tr("ru")) {
   const streamers = await loadStreamers(env);
   const lines = [];
   for (const raw of logins) {
     if (!LOGIN_RE.test(raw)) {
-      lines.push(`⚠️ ${escapeHtml(raw)} — странный ник, пропустил`);
+      lines.push(t("add_bad", raw));
       continue;
     }
     const info = await twitchLookup(env, raw);
     if (info === null) {
-      lines.push(`❌ ${escapeHtml(raw)} — такого канала на Twitch нет`);
+      lines.push(t("add_missing", raw));
       continue;
     }
     const login = info ? info.login : raw;
     const display = info ? info.display : raw;
     if (streamers[login]) {
       streamers[login].enabled = true;
-      lines.push(`✅ ${escapeHtml(display)} уже в списке — нарезка включена`);
+      lines.push(t("add_exists", display));
     } else {
       streamers[login] = { display, enabled: true, settings: { ...DEFAULT_SETTINGS }, added: today() };
       if (info && info.id) streamers[login].id = info.id;
-      lines.push(`✅ ${escapeHtml(display)} добавлен, нарезка включена`);
+      lines.push(t("add_ok", display));
     }
   }
   await saveStreamers(env, streamers);
-  lines.push("", "Запустить сразу: /run " + logins[0] + "  ·  Список: /list");
+  lines.push("", t("add_tail", logins[0]));
   return send(env, chatId, lines.join("\n"));
 }
 
 async function runCommand(env, origin, chatId, login, override = null) {
-  if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) {
-    return send(env, chatId, "❌ Не настроен GH_DISPATCH_TOKEN — см. README, шаг про GitHub-токен.");
-  }
+  const t = tr(await getLang(env));
+  if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) return send(env, chatId, t("no_dispatch"));
   const streamers = await loadStreamers(env);
   let targets;
   if (login) {
-    if (!LOGIN_RE.test(login)) return send(env, chatId, "Странный ник. Пример: <code>/run xqc</code>");
+    if (!LOGIN_RE.test(login)) return send(env, chatId, t("bad_login"));
     targets = [login];
   } else {
     targets = Object.keys(streamers).filter((l) => streamers[l].enabled);
-    if (!targets.length) return send(env, chatId, "Нет включённых стримеров. Добавь ссылкой или включи в /list.");
+    if (!targets.length) return send(env, chatId, t("no_enabled"));
   }
   const ok = [];
   const failed = [];
@@ -456,41 +439,36 @@ async function runCommand(env, origin, chatId, login, override = null) {
   if (ok.length) await bumpStats(env, "runs", ok.length);
   const lines = [];
   if (ok.length) {
-    const what = !override ? "" : override.mode === "top"
-      ? `топ-${override.max_clips} клипов зрителей, горизонтально` : `${override.max_clips} моментов`;
-    lines.push(`▶️ Запустил обработку${what ? ` (${what})` : ""}: <b>${ok.map(escapeHtml).join(", ")}</b>`);
-    lines.push("Клипы придут сюда через 3–10 минут. Ход работы — /status.");
+    const what = !override ? "" : override.mode === "top" ? t("what_top", override.max_clips) : t("what_run", override.max_clips);
+    lines.push(t("started", what, ok.map(escapeHtml).join(", ")));
+    lines.push(t("started_tail"));
   }
-  if (failed.length) lines.push("❌ Не получилось:\n" + failed.map(escapeHtml).join("\n"));
+  if (failed.length) lines.push(t("start_failed") + failed.map(escapeHtml).join("\n"));
   return send(env, chatId, lines.join("\n"));
 }
 
-async function statusCommand(env, chatId) {
+async function statusCommand(env, chatId, t = tr("ru")) {
   const stats = (await env.STATE.get(`stats:${today()}`, "json")) || { runs: 0, clips: 0 };
-  const lines = [`<b>Статус</b> (сегодня, UTC: ${today()})`, `Запусков: ${stats.runs || 0}, клипов отправлено: ${stats.clips || 0}`, ""];
+  const lines = [t("status_head", today()), t("status_counts", stats.runs || 0, stats.clips || 0), ""];
   try {
     const runs = await listRuns(env);
     const active = runs.filter((r) => r.status !== "completed");
     const done = runs.filter((r) => r.status === "completed").slice(0, 5);
     const icon = { success: "✅", failure: "❌", cancelled: "⏹", skipped: "⏭" };
-    lines.push(active.length ? "<b>В обработке:</b>" : "Сейчас ничего не обрабатывается.");
+    lines.push(active.length ? t("status_active") : t("status_idle"));
     for (const r of active) {
-      lines.push(`⏳ ${escapeHtml(r.display_title)} — ${r.status === "queued" ? "в очереди" : "идёт"}`);
+      lines.push(`⏳ ${escapeHtml(r.display_title)} — ${r.status === "queued" ? t("status_queued") : t("status_running")}`);
     }
     if (done.length) {
-      lines.push("", "<b>Последние:</b>");
+      lines.push("", t("status_recent"));
       for (const r of done) {
         lines.push(`${icon[r.conclusion] || "•"} <a href="${r.html_url}">${escapeHtml(r.display_title)}</a>`);
       }
     }
   } catch (e) {
-    lines.push(`Не смог спросить GitHub: ${escapeHtml(e.message)}`);
+    lines.push(t("status_gh_fail", e.message));
   }
-  lines.push(
-    "",
-    "<b>Лимиты</b>: GitHub Actions в публичном репозитории — без лимита минут; " +
-      "Cloudflare KV — 1000 записей в день (бот тратит 1–3 на действие).",
-  );
+  lines.push("", t("status_limits"));
   return send(env, chatId, lines.join("\n"));
 }
 
@@ -500,35 +478,36 @@ async function handleCallback(env, origin, cq) {
   const messageId = cq.message && cq.message.message_id;
   const streamers = await loadStreamers(env);
   const entry = streamers[login];
+  const t = tr(await getLang(env));
   let toast = "";
 
   if (kind === "t") {
     if (entry) {
       entry.enabled = !entry.enabled;
       await saveStreamers(env, streamers);
-      toast = entry.enabled ? "Нарезка включена" : "Нарезка выключена";
+      toast = entry.enabled ? t("toast_on") : t("toast_off");
     }
     await tg(env, "editMessageText", {
-      chat_id: chatId, message_id: messageId, text: listText(streamers),
+      chat_id: chatId, message_id: messageId, text: listText(streamers, t),
       parse_mode: "HTML", reply_markup: listKeyboard(streamers),
     });
   } else if (kind === "o") {
     if (entry) {
-      await send(env, chatId, settingsText(login, entry), { reply_markup: settingsKeyboard(login, entry) });
-    } else toast = "Стримера уже нет в списке";
+      await send(env, chatId, settingsText(login, entry, t), { reply_markup: settingsKeyboard(login, entry, t) });
+    } else toast = t("toast_gone");
   } else if (kind === "s") {
-    if (!entry) toast = "Стримера уже нет в списке";
+    if (!entry) toast = t("toast_gone");
     else if (field !== "noop") {
       entry.settings = applySetting(entry.settings, field, op);
       await saveStreamers(env, streamers);
       await tg(env, "editMessageText", {
-        chat_id: chatId, message_id: messageId, text: settingsText(login, entry),
-        parse_mode: "HTML", reply_markup: settingsKeyboard(login, entry),
+        chat_id: chatId, message_id: messageId, text: settingsText(login, entry, t),
+        parse_mode: "HTML", reply_markup: settingsKeyboard(login, entry, t),
       });
-      toast = "Сохранено";
+      toast = t("toast_saved");
     }
   } else if (kind === "r") {
-    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "Запускаю…" });
+    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: t("toast_starting") });
     await runCommand(env, origin, chatId, login);
     return;
   } else if (kind === "d") {
@@ -537,11 +516,11 @@ async function handleCallback(env, origin, cq) {
       await saveStreamers(env, streamers);
       await tg(env, "editMessageText", {
         chat_id: chatId, message_id: messageId,
-        text: `🗑 ${escapeHtml(entry.display || login)} удалён из списка. Вернуть — пришли ссылку twitch.tv/${login}`,
+        text: t("deleted", entry.display || login, login),
         parse_mode: "HTML",
       });
     }
-    toast = "Удалено";
+    toast = t("toast_deleted");
   }
   await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: toast });
 }
@@ -637,8 +616,7 @@ export async function autoRun(env, nowMs = Date.now()) {
       await env.STATE.put(`processed:${login}`, videoId, { expirationTtl: 60 * 60 * 24 * 30 });
       await bumpStats(env, "runs");
       started.push(login);
-      await send(env, env.TELEGRAM_OWNER_ID,
-        `🤖 Стрим <b>${escapeHtml(entry.display || login)}</b> закончился — нарезаю ${AUTO_OVERRIDE.max_clips} сырых фрагментов (горизонтально). Придут через 10–30 минут.`);
+      await send(env, env.TELEGRAM_OWNER_ID, tr(await getLang(env))("auto_started", entry.display || login, AUTO_OVERRIDE.max_clips));
     } catch (e) {
       console.error("autoRun", login, e && e.message);
     }
@@ -656,17 +634,22 @@ function newJobId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-// Запускает GitHub Actions и заводит задачу. override: {mode:"top", max_clips:N, layout:"original"}.
+// Запускает GitHub Actions и заводит задачу.
+// override: {mode:"top", max_clips:N} | {max_clips:N} | AUTO_OVERRIDE | {mode:"build", build:{…}}.
 export async function startJob(env, origin, login, entry, override, trigger) {
   const id = newJobId();
-  const settings = { ...settingsOf(entry), ...(override || {}), job_id: id };
+  const settings = { ...settingsOf(entry), ...(override || {}), job_id: id, ui_lang: await getLang(env) };
   await dispatchRun(env, origin, login, settings);
-  const mode = override && override.mode === "top" ? "top" : "run";
+  const mode = override && (override.mode === "top" || override.mode === "build") ? override.mode : "run";
   const job = {
     id, login, display: (entry && entry.display) || login, avatar: (entry && entry.avatar) || "",
-    mode, n: settings.max_clips, raw: !!(override && override.mode === "auto"), trigger,
+    mode, n: mode === "build" ? 1 : settings.max_clips, raw: mode === "run", trigger,
     status: "queued", steps: [], created: Date.now(), updated: Date.now(),
   };
+  if (mode === "build") {
+    job.clip = override.build.id;
+    job.format = override.build.format;
+  }
   await env.STATE.put(`job:${id}`, JSON.stringify(job), { expirationTtl: JOB_TTL });
   const ids = ((await env.STATE.get("jobs", "json")) || []).filter((x) => x !== id);
   await env.STATE.put("jobs", JSON.stringify([id, ...ids].slice(0, MAX_JOBS)));
@@ -709,6 +692,116 @@ async function handleProgress(request, env) {
   job.updated = Date.now();
   await env.STATE.put(`job:${id}`, JSON.stringify(job), { expirationTtl: JOB_TTL });
   return new Response("ok");
+}
+
+// ---------------------------------------------------------------------------
+// Клипы: что бот прислал (сырые фрагменты) — для вкладки «Клипы» и редактора.
+// Всё в одном ключе KV «clips» (одна запись на клип), последние 100 за 30 дней.
+
+const MAX_STORED_CLIPS = 100;
+const CLIP_DAYS = 30;
+const CLIP_ID_RE = /^[a-z0-9]{6,24}$/;
+const FORMATS = ["wide", "crop", "blur"];
+const PLATE_BG = ["white", "black", "purple", "yellow", "red", "none"];
+const PLATE_COLORS = ["white", "black", "yellow", "purple", "red"];
+
+const str = (v, max) => String(v ?? "").slice(0, max);
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const pair = (v) => (Array.isArray(v) && v.length === 2 ? [num(v[0]), num(v[1])] : [0, 0]);
+
+export function cleanClip(b) {
+  return {
+    id: String(b.id),
+    login: LOGIN_RE.test(String(b.login || "")) ? b.login : "",
+    display: str(b.display, 40),
+    kind: ["auto", "cut", "top"].includes(b.kind) ? b.kind : "cut",
+    video_id: /^\d{1,20}$/.test(String(b.video_id || "")) ? String(b.video_id) : "",
+    vod: !!b.vod,
+    n: Math.round(num(b.n)),
+    win: pair(b.win),
+    sel: pair(b.sel),
+    src: pair(b.src).map(Math.round),
+    quote: str(b.quote, 200),
+    why: str(b.why, 120),
+    score: Math.round(num(b.score) * 10) / 10,
+    stream_title: str(b.stream_title, 100),
+    title: str(b.title, 100),
+    views: Math.round(num(b.views)),
+    url: /^https:\/\/(clips|www)\.twitch\.tv\//.test(String(b.url || "")) ? str(b.url, 200) : "",
+    msg: Math.round(num(b.msg)) || null,
+    thumb: str(b.thumb, 200),
+    created: Date.now(),
+  };
+}
+
+export function cleanStyle(st) {
+  const s = st || {};
+  const w = [500, 800, 900].includes(Number(s.weight)) ? Number(s.weight) : 800;
+  return {
+    bg: PLATE_BG.includes(s.bg) ? s.bg : "white",
+    opacity: Math.max(0, Math.min(100, Math.round(num(s.opacity ?? 100)))),
+    color: PLATE_COLORS.includes(s.color) ? s.color : "black",
+    weight: w,
+    outline: Math.max(0, Math.min(2, Math.round(num(s.outline)))),
+    pos: ["top", "middle", "bottom"].includes(s.pos) ? s.pos : "top",
+  };
+}
+
+async function loadClips(env) {
+  const cutoff = Date.now() - CLIP_DAYS * 86400 * 1000;
+  return ((await env.STATE.get("clips", "json")) || []).filter((c) => c.created > cutoff);
+}
+
+async function handleClip(request, env) {
+  const expected = await sha256hex(`report:${env.TELEGRAM_BOT_TOKEN}`);
+  if (request.headers.get("X-Report-Secret") !== expected) {
+    return new Response("forbidden", { status: 403 });
+  }
+  const body = await request.json().catch(() => ({}));
+  if (!CLIP_ID_RE.test(String(body.id || ""))) return new Response("bad clip", { status: 400 });
+  const clips = await loadClips(env);
+  const i = clips.findIndex((c) => c.id === body.id);
+  if (body.built) {
+    if (i < 0) return new Response("ok");
+    const b = body.built;
+    clips[i].built = {
+      format: FORMATS.includes(b.format) ? b.format : "crop", text: str(b.text, 70),
+      start: num(b.start), end: num(b.end), at: Date.now(), msg: Math.round(num(b.msg)) || null, thumb: str(b.thumb, 200),
+    };
+  } else {
+    const rec = cleanClip(body);
+    if (i >= 0) clips[i] = { ...clips[i], ...rec, built: clips[i].built };
+    else clips.unshift(rec);
+  }
+  await env.STATE.put("clips", JSON.stringify(clips.slice(0, MAX_STORED_CLIPS)));
+  return new Response("ok");
+}
+
+async function thumbResponse(env, fileId) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const key = new Request(`https://thumb.cache/${encodeURIComponent(fileId)}`);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+  }
+  const f = await tg(env, "getFile", { file_id: fileId });
+  if (!f.ok || !f.result || !f.result.file_path) return null;
+  const img = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${f.result.file_path}`);
+  if (!img.ok) return null;
+  const resp = new Response(await img.arrayBuffer(), {
+    headers: { "content-type": img.headers.get("content-type") || "image/jpeg", "cache-control": "private, max-age=86400" },
+  });
+  if (cache) await cache.put(key, resp.clone()).catch(() => {});
+  return resp;
+}
+
+// Кнопка команд для владельца — на языке приложения.
+async function setCommands(env, lang) {
+  const t = tr(lang);
+  await tg(env, "setMyCommands", {
+    commands: t("commands").map(([command, description]) => ({ command, description })),
+    scope: { type: "chat", chat_id: Number(env.TELEGRAM_OWNER_ID) || env.TELEGRAM_OWNER_ID },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -813,9 +906,11 @@ async function streamerCards(env, streamers) {
 }
 
 async function handleApi(request, env, url) {
+  const lang = await getLang(env);
+  const t = tr(lang);
   const user = await verifyInitData(request.headers.get("X-Init-Data") || "", env.TELEGRAM_BOT_TOKEN);
   if (!user || String(user.id) !== String(env.TELEGRAM_OWNER_ID || "").trim()) {
-    return json({ error: "Открой приложение из своего бота в Telegram." }, 401);
+    return json({ error: t("api_auth") }, 401);
   }
   const path = url.pathname.slice(5);
   const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
@@ -840,7 +935,18 @@ async function handleApi(request, env, url) {
     }
     cards.sort((a, b) => (b.live - a.live) || a.display.localeCompare(b.display));
     const stats = (await env.STATE.get(`stats:${today()}`, "json")) || { runs: 0, clips: 0 };
-    return json({ streamers: cards, jobs: await loadJobs(env), stats });
+    return json({ streamers: cards, jobs: await loadJobs(env), stats, lang });
+  }
+
+  if (path === "clips") {
+    return json({ clips: await loadClips(env) });
+  }
+
+  if (path === "thumb") {
+    const c = (await loadClips(env)).find((x) => x.id === url.searchParams.get("id"));
+    const fileId = c && (url.searchParams.get("built") && c.built && c.built.thumb ? c.built.thumb : c.thumb);
+    const resp = fileId && (await thumbResponse(env, fileId));
+    return resp || json({ error: t("api_no_thumb") }, 404);
   }
 
   if (path === "jobs") {
@@ -875,11 +981,50 @@ async function handleApi(request, env, url) {
 
   if (request.method !== "POST") return json({ error: "not found" }, 404);
 
+  if (path === "lang") {
+    const next = UI_LANGS.includes(body.lang) ? body.lang : "ru";
+    await env.STATE.put("ui_lang", next);
+    await setCommands(env, next).catch(() => {});
+    return json({ ok: true, lang: next });
+  }
+
+  if (path === "clip-remove") {
+    const clips = await loadClips(env);
+    await env.STATE.put("clips", JSON.stringify(clips.filter((c) => c.id !== String(body.id))));
+    return json({ ok: true });
+  }
+
+  if (path === "build") {
+    if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) return json({ error: t("api_no_token") }, 500);
+    const c = (await loadClips(env)).find((x) => x.id === String(body.id));
+    if (!c) return json({ error: t("api_no_clip") }, 404);
+    if (!c.vod || !c.video_id) return json({ error: t("api_no_vod") }, 400);
+    const r2 = (v) => Math.round(Number(v) * 100) / 100;
+    const start = r2(body.start), end = r2(body.end);
+    if (!(start >= c.win[0] - 0.05 && end <= c.win[1] + 0.05 && end - start >= 3 && end - start <= 180)) {
+      return json({ error: t("api_bad_range") }, 400);
+    }
+    const frame = body.frame === "auto" ? "auto" : Math.max(0, Math.min(1, num(body.frame ?? 0.5)));
+    const build = {
+      id: c.id, video_id: c.video_id, start, end,
+      format: FORMATS.includes(body.format) ? body.format : "crop", frame,
+      text: String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 70), style: cleanStyle(body.style),
+      display: c.display, msg: c.msg,
+    };
+    try {
+      const entry = streamers[c.login] || { display: c.display };
+      const job = await startJob(env, origin, c.login || login, entry, { mode: "build", build }, "app");
+      return json({ ok: true, job });
+    } catch (e) {
+      return json({ error: e.message }, 502);
+    }
+  }
+
   if (path === "add") {
-    if (!LOGIN_RE.test(login)) return json({ error: "Странный ник" }, 400);
+    if (!LOGIN_RE.test(login)) return json({ error: t("api_bad_login") }, 400);
     const data = await helix(env, `users?login=${encodeURIComponent(login)}`);
     const u = (data.data || [])[0];
-    if (!u) return json({ error: "Такого канала на Twitch нет" }, 404);
+    if (!u) return json({ error: t("api_no_channel") }, 404);
     const e = streamers[u.login] || { settings: { ...DEFAULT_SETTINGS }, added: today() };
     Object.assign(e, { display: u.display_name, id: u.id, avatar: u.profile_image_url || "", enabled: true });
     streamers[u.login] = e;
@@ -888,7 +1033,7 @@ async function handleApi(request, env, url) {
   }
 
   const entry = streamers[login];
-  if (!entry) return json({ error: "Стримера нет в списке" }, 404);
+  if (!entry) return json({ error: t("api_not_listed") }, 404);
 
   if (path === "update") {
     if (typeof body.enabled === "boolean") entry.enabled = body.enabled;
@@ -904,14 +1049,14 @@ async function handleApi(request, env, url) {
   }
 
   if (path === "run") {
-    if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) return json({ error: "Не настроен GH_DISPATCH_TOKEN" }, 500);
+    if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) return json({ error: t("api_no_token") }, 500);
     const n = Math.round(Number(body.n));
     let override;
     if (body.mode === "top") {
-      if (!(n >= 1 && n <= 20)) return json({ error: "Топ: от 1 до 20 клипов" }, 400);
+      if (!(n >= 1 && n <= 20)) return json({ error: t("api_top_range") }, 400);
       override = { mode: "top", max_clips: n, layout: "original" };
     } else {
-      if (!(n >= 1 && n <= MAX_CUT)) return json({ error: `Нарезка: от 1 до ${MAX_CUT} клипов` }, 400);
+      if (!(n >= 1 && n <= MAX_CUT)) return json({ error: t("api_run_range", MAX_CUT) }, 400);
       override = { max_clips: n };
     }
     try {

@@ -1,8 +1,9 @@
-# Обработка одного стримера: клипы зрителей → вертикальные видео → Telegram.
-# Запускается ботом (команда /run) через workflow_dispatch, либо вручную
+# Обработка одного стримера: моменты стрима / топ клипов зрителей → сырые фрагменты → Telegram;
+# или сборка одного готового клипа из редактора (mode=build).
+# Запускается ботом и приложением через workflow_dispatch, либо вручную
 # во вкладке Actions → "Process streamer" → Run workflow.
 name: Process streamer
-run-name: "clips: ${{ inputs.streamer }}"
+run-name: '${{ contains(inputs.settings, ''"mode":"build"'') && ''build'' || ''clips'' }}: ${{ inputs.streamer }}'
 
 on:
   workflow_dispatch:
@@ -20,7 +21,8 @@ on:
         default: ""
 
 concurrency:
-  group: process-${{ inputs.streamer }}
+  # нарезки одного стримера идут по очереди; сборка клипа из редактора не ждёт их
+  group: process-${{ inputs.streamer }}-${{ contains(inputs.settings, '"mode":"build"') && github.run_id || 'cut' }}
   cancel-in-progress: false
 
 permissions:
@@ -46,12 +48,13 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install ffmpeg and libraries for the person detector
+      - name: Install ffmpeg, libraries for the person detector, emoji font
         run: |
-          if ! command -v ffmpeg >/dev/null || [ ! -e /usr/lib/x86_64-linux-gnu/libEGL.so.1 ]; then
+          if ! command -v ffmpeg >/dev/null || [ ! -e /usr/lib/x86_64-linux-gnu/libEGL.so.1 ] \
+             || [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then
             for i in 1 2 3; do
               sudo apt-get -o Acquire::Retries=3 update -qq && \
-              sudo apt-get -o Acquire::Retries=3 install -y -qq --fix-missing ffmpeg libegl1 libgles2 && break
+              sudo apt-get -o Acquire::Retries=3 install -y -qq --fix-missing ffmpeg libegl1 libgles2 fonts-noto-color-emoji && break
               echo "apt failed, retry $i"; sleep 15
             done
           fi
@@ -89,9 +92,11 @@ jobs:
       - name: Tell Telegram about the failure
         if: failure()
         run: |
+          lang=$(python3 -c 'import json,os; print((json.loads(os.environ.get("IN_SETTINGS") or "{}") or {}).get("ui_lang", "ru"))' 2>/dev/null || echo ru)
+          if [ "$lang" = "en" ]; then what="Processing ${IN_STREAMER} failed. Log:"; else what="Обработка ${IN_STREAMER} упала. Лог:"; fi
           curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_OWNER_ID}" \
-            --data-urlencode "text=❌ Обработка ${IN_STREAMER} упала. Лог: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --data-urlencode "text=❌ ${what} ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             > /dev/null
           # и мини-приложению: задача упала (если её запустил бот и у неё есть номер)
           job_id=$(python3 -c 'import json,os; print((json.loads(os.environ.get("IN_SETTINGS") or "{}") or {}).get("job_id", ""))' 2>/dev/null || true)

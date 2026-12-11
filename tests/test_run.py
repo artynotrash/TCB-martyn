@@ -117,10 +117,63 @@ def test_auto_sends_only_raw_horizontal(monkeypatch, tmp_path):
     assert "клип зрителей" not in "".join(tg.videos)
 
 
-def test_manual_cut_sends_vertical_plus_raw(monkeypatch, tmp_path):
+def test_manual_cut_sends_raw_and_records_clips(monkeypatch, tmp_path):
     stream, renders = _fake_vod(monkeypatch)
     tg = FakeTg()
-    settings = {"max_clips": 3, "min_len": 15, "max_len": 60, "layout": "crop"}
-    assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path) == 3
-    assert renders == ["crop", "original"] * 3
-    assert len(tg.videos) == 6
+    records = []
+    settings = {"max_clips": 3, "min_len": 15, "max_len": 60, "job_id": "job123", "ui_lang": "en"}
+    assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path, sink=records.append) == 3
+    assert renders == ["original"] * 3  # всё сырое: вертикальный клип собирается в редакторе
+    assert len(tg.videos) == 3 and all("raw fragment" in c for c in tg.videos)
+    assert "Found 12 moments" in tg.messages[1] and "loudness +14 dB" in tg.videos[0]
+    r = records[0]
+    assert r["id"] == "job12301" and r["kind"] == "cut" and r["video_id"] == "v1" and r["vod"]
+    assert r["win"] == [25.0, 85.0] and r["sel"] == [40.0, 70.0]  # момент ±15 с
+    assert r["src"] == [1920, 1080]
+
+
+class FakeTgSent(FakeTg):
+    def video(self, path, caption, **kw):
+        self.videos.append((caption, kw))
+        return {"message_id": 77, "video": {"thumbnail": {"file_id": "THUMB"}}}
+
+
+def test_build_renders_plate_and_updates_clip(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(run, "vod_stream_url", lambda vid: "https://hls/" + vid)
+    monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080, "has_audio": True})
+    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, cfg, **k: calls.append((start, dur, layout, k)))
+    tg = FakeTgSent()
+    records = []
+    settings = {"mode": "build", "ui_lang": "ru", "build": {
+        "id": "job12301", "video_id": "v1", "start": 41, "end": 69.5, "format": "crop", "frame": 0.25,
+        "text": "Чат не поверил 😂", "style": {"bg": "black", "pos": "bottom"}, "display": "Lacy", "msg": 55}}
+    assert run.process_build(tg, settings, {}, tmp_path, sink=records.append)
+    start, dur, layout, k = calls[0]
+    assert (start, dur, layout) == (41, 28.5, "crop") and k["frame_x"] == 0.25 and k["crop_plan"] is None
+    assert k["overlay"].exists()  # плашка нарисована
+    caption, kw = tg.videos[0]
+    assert "готовый клип" in caption and "Чат не поверил" in caption and kw["reply_to"] == 55
+    assert records == [{"id": "job12301", "built": {"format": "crop", "text": "Чат не поверил 😂", "start": 41.0,
+                                                     "end": 69.5, "at": records[0]["built"]["at"], "msg": 77,
+                                                     "thumb": "THUMB"}}]
+
+
+def test_build_wide_without_text_has_no_plate(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(run, "vod_stream_url", lambda vid: "https://hls/" + vid)
+    monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080, "has_audio": True})
+    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, cfg, **k: calls.append((layout, k)))
+    tg = FakeTgSent()
+    settings = {"mode": "build", "build": {"video_id": "v1", "start": 0, "end": 10, "format": "wide"}}
+    assert run.process_build(tg, settings, {}, tmp_path)
+    assert calls[0][0] == "original" and calls[0][1]["overlay"] is None
+
+
+def test_build_params_rejects_bad_ranges():
+    import pytest
+    for b in ({"video_id": "v1", "start": 10, "end": 11}, {"video_id": "v1", "start": 0, "end": 500}, {"start": 0, "end": 10}):
+        with pytest.raises(ValueError):
+            run.build_params(b)
+    p = run.build_params({"video_id": "v1", "start": 0, "end": 10, "format": "zzz", "frame": "auto"})
+    assert p["format"] == "crop" and p["frame"] == "auto" and p["style"]["bg"] == "white"

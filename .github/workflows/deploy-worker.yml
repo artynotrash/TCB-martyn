@@ -102,14 +102,14 @@ jobs:
             --data-urlencode "secret_token=${secret}" \
             --data-urlencode 'allowed_updates=["message","callback_query"]' \
             --data-urlencode "drop_pending_updates=true" | jq .
+          # по умолчанию по-русски; после переключения RU/EN в приложении бот сам ставит список на нужном языке
           curl -sf "$tg/setMyCommands" -H "Content-Type: application/json" -d '{"commands":[
+            {"command":"app","description":"Открыть приложение"},
             {"command":"list","description":"Стримеры и галочки"},
-            {"command":"run","description":"Обработать последний стрим: /run ник"},
-            {"command":"app","description":"Открыть мини-приложение"},
+            {"command":"run","description":"Нарезать последний стрим: /run ник 12"},
             {"command":"top5","description":"Топ-5 клипов зрителей: /top5 ник"},
             {"command":"settings","description":"Настройки стримера: /settings ник"},
             {"command":"status","description":"Что в обработке"},
-            {"command":"example","description":"Пример стиля (этап 4)"},
             {"command":"help","description":"Подсказка"}]}' | jq .ok
           # кнопка «App» слева от поля ввода — открывает мини-приложение
           curl -sf "$tg/setChatMenuButton" -H "Content-Type: application/json" \
