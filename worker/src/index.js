@@ -51,6 +51,11 @@ export default {
       return new Response("ok");
     }
   },
+
+  // Раз в час (cron в wrangler.toml): автозапуск после конца стрима.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(autoRun(env).catch((e) => console.error("autoRun", e && e.stack ? e.stack : e)));
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -162,7 +167,7 @@ async function twitchLookup(env, login) {
     if (!resp.ok) return undefined;
     const data = await resp.json();
     const u = data.data && data.data[0];
-    return u ? { login: u.login, display: u.display_name } : null;
+    return u ? { login: u.login, display: u.display_name, id: u.id } : null;
   } catch (e) {
     console.error("twitch lookup failed", e);
     return undefined;
@@ -386,6 +391,7 @@ async function addStreamers(env, chatId, logins) {
       lines.push(`✅ ${escapeHtml(display)} уже в списке — нарезка включена`);
     } else {
       streamers[login] = { display, enabled: true, settings: { ...DEFAULT_SETTINGS }, added: today() };
+      if (info && info.id) streamers[login].id = info.id;
       lines.push(`✅ ${escapeHtml(display)} добавлен, нарезка включена`);
     }
   }
@@ -517,5 +523,94 @@ async function handleReport(request, env) {
   const body = await request.json().catch(() => ({}));
   const clips = Number(body.clips) || 0;
   if (clips > 0) await bumpStats(env, "clips", clips);
+  // запись обработана (вручную или автозапуском) — автозапуск её больше не тронет
+  if (body.video_id && typeof body.streamer === "string" && LOGIN_RE.test(body.streamer)) {
+    await env.STATE.put(`processed:${body.streamer}`, String(body.video_id), { expirationTtl: 60 * 60 * 24 * 30 });
+  }
   return new Response("ok");
+}
+
+// ---------------------------------------------------------------------------
+// Автозапуск: раз в час проверяем включённых стримеров через Twitch Helix.
+// Стрим закончился (не в эфире), его запись (VOD) свежая и ещё не обработана → запускаем.
+
+export function parseTwitchDuration(text) {
+  let total = 0;
+  for (const [, v, u] of String(text || "").matchAll(/(\d+)([hms])/g)) {
+    total += Number(v) * { h: 3600, m: 60, s: 1 }[u];
+  }
+  return total;
+}
+
+async function helix(env, path) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await twitchToken(env);
+    const resp = await fetch(`https://api.twitch.tv/helix/${path}`, {
+      headers: { "Client-Id": env.TWITCH_CLIENT_ID, Authorization: `Bearer ${token}` },
+    });
+    if (resp.status === 401 && attempt === 0) {
+      await env.STATE.delete("twitch_token");
+      continue;
+    }
+    if (!resp.ok) throw new Error(`Twitch ${path.split("?")[0]}: ${resp.status}`);
+    return resp.json();
+  }
+  throw new Error("Twitch auth failed");
+}
+
+// Что делать с последней записью стримера: null — ничего, иначе id записи для запуска.
+export function shouldAutoRun(video, live, processedId, nowMs, opts = {}) {
+  if (live || !video) return null;
+  const minAfter = (opts.minAfterMin ?? 10) * 60 * 1000;
+  const maxAfter = (opts.maxAfterHours ?? 24) * 3600 * 1000;
+  const ended = Date.parse(video.created_at) + parseTwitchDuration(video.duration) * 1000;
+  const since = nowMs - ended;
+  if (since < minAfter || since > maxAfter) return null;
+  if (processedId && String(processedId) === String(video.id)) return null;
+  return String(video.id);
+}
+
+export async function autoRun(env, nowMs = Date.now()) {
+  if (!env.TWITCH_CLIENT_ID || !env.GH_DISPATCH_TOKEN || !env.WORKER_URL) return [];
+  const streamers = await loadStreamers(env);
+  const logins = Object.keys(streamers).filter((l) => streamers[l].enabled);
+  if (!logins.length) return [];
+
+  // id стримеров (у добавленных до этапа 2 его нет) и кто сейчас в эфире — одним запросом на 100
+  const missing = logins.filter((l) => !streamers[l].id);
+  let changed = false;
+  for (let i = 0; i < missing.length; i += 100) {
+    const q = missing.slice(i, i + 100).map((l) => `login=${encodeURIComponent(l)}`).join("&");
+    for (const u of (await helix(env, `users?${q}`)).data || []) {
+      if (streamers[u.login]) { streamers[u.login].id = u.id; changed = true; }
+    }
+  }
+  if (changed) await saveStreamers(env, streamers);
+  const withId = logins.filter((l) => streamers[l].id);
+  const live = new Set();
+  for (let i = 0; i < withId.length; i += 100) {
+    const q = withId.slice(i, i + 100).map((l) => `user_id=${streamers[l].id}`).join("&");
+    for (const s of (await helix(env, `streams?${q}&first=100`)).data || []) live.add(s.user_id);
+  }
+
+  const started = [];
+  for (const login of withId) {
+    const entry = streamers[login];
+    try {
+      const video = ((await helix(env, `videos?user_id=${entry.id}&type=archive&first=1`)).data || [])[0];
+      const processed = await env.STATE.get(`processed:${login}`);
+      const videoId = shouldAutoRun(video, live.has(entry.id), processed, nowMs);
+      if (!videoId) continue;
+      await dispatchRun(env, env.WORKER_URL.replace(/\/$/, ""), login, settingsOf(entry));
+      // помечаем сразу, чтобы через час не запустить второй раз, пока идёт обработка
+      await env.STATE.put(`processed:${login}`, videoId, { expirationTtl: 60 * 60 * 24 * 30 });
+      await bumpStats(env, "runs");
+      started.push(login);
+      await send(env, env.TELEGRAM_OWNER_ID,
+        `🤖 Стрим <b>${escapeHtml(entry.display || login)}</b> закончился — запустил обработку. Клипы придут через 10–30 минут.`);
+    } catch (e) {
+      console.error("autoRun", login, e && e.message);
+    }
+  }
+  return started;
 }

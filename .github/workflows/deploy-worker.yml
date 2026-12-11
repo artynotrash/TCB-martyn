@@ -86,7 +86,7 @@ jobs:
       - name: Upload secrets to worker
         run: |
           node -e '
-            const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_OWNER_ID","TWITCH_CLIENT_ID","TWITCH_CLIENT_SECRET","GH_DISPATCH_TOKEN"];
+            const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_OWNER_ID","TWITCH_CLIENT_ID","TWITCH_CLIENT_SECRET","GH_DISPATCH_TOKEN","WORKER_URL"];
             const out = {}; for (const n of names) out[n] = process.env[n].trim();
             require("fs").writeFileSync("secrets.json", JSON.stringify(out));
           '
