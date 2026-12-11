@@ -164,3 +164,28 @@ def test_sample_people_finds_real_camera_switch(tmp_path, monkeypatch):
     samples = fr.sample_people(str(src), 0, 6, 1280, 720, cuts_out=cuts)
     assert len(samples) in (12, 13)
     assert len(cuts) == 1 and abs(cuts[0] - 3.0) < 0.1
+
+
+def test_sample_people_without_any_cut(tmp_path, monkeypatch, capsys):
+    """Без склеек ffmpeg не должен падать (раньше второй выход не получал ни одного кадра)."""
+    import contextlib
+    import shutil
+    import subprocess
+    import types
+
+    import pytest
+
+    import clipper.framing as fr
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg не установлен")
+    src = tmp_path / "calm.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:size=640x360:rate=30:duration=3",
+                    "-f", "lavfi", "-i", "sine=duration=3", "-c:v", "libx264", "-c:a", "aac", str(src)], check=True)
+    det = types.SimpleNamespace(detect=lambda img: types.SimpleNamespace(detections=[]))
+    monkeypatch.setattr(fr, "_detector", lambda score: contextlib.nullcontext(det))
+    monkeypatch.setitem(__import__("sys").modules, "mediapipe",
+                        types.SimpleNamespace(Image=lambda **k: None, ImageFormat=types.SimpleNamespace(SRGB=1)))
+    cuts = []
+    samples = fr.sample_people(str(src), 0, 3, 640, 360, cuts_out=cuts)
+    assert cuts == [] and len(samples) in (6, 7)
+    assert "scene detection failed" not in capsys.readouterr().out

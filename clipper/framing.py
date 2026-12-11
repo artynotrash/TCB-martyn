@@ -76,18 +76,28 @@ def sample_people(src: str, start: float, duration: float, src_w: int, src_h: in
     cuts_out — сюда кладутся секунды резких смен кадра (за тот же проход по видео)."""
     import mediapipe as mp
     h = int(round(SAMPLE_W * src_h / src_w / 2) * 2)
-    proc = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "info", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", src,
-         "-filter_complex",
-         f"[0:v]split=2[a][b];[a]fps={1 / step},scale={SAMPLE_W}:{h}[o];"
-         f"[b]scale=160:90,select='gt(scene,{SCENE_THRESHOLD})',showinfo[s]",
-         "-map", "[o]", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
-         "-map", "[s]", "-f", "null", "-"],
-        check=True, capture_output=True,
-    )
-    raw = proc.stdout
+    base = ["ffmpeg", "-hide_banner", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", src]
+    frames_out = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    raw = None
     if cuts_out is not None:
-        cuts_out.extend(parse_cuts(proc.stderr.decode("utf-8", "replace")))
+        # Первый кадр проходит всегда (eq(n,0)): если склеек нет совсем, новый ffmpeg иначе падает,
+        # потому что во второй выход не пришло ни одного кадра. Секунда 0 склейкой не считается.
+        proc = subprocess.run(
+            base[:2] + ["-loglevel", "info"] + base[2:] + [
+                "-filter_complex",
+                f"[0:v]split=2[a][b];[a]fps={1 / step},scale={SAMPLE_W}:{h}[o];"
+                f"[b]scale=160:90,select='eq(n,0)+gt(scene,{SCENE_THRESHOLD})',showinfo[s]",
+                "-map", "[o]", *frames_out, "-map", "[s]", "-f", "null", "-"],
+            capture_output=True,
+        )
+        if proc.returncode == 0:
+            raw = proc.stdout
+            cuts_out.extend(parse_cuts(proc.stderr.decode("utf-8", "replace")))
+        else:  # не вышло — кадрируем без склеек, как раньше
+            print("scene detection failed:", proc.stderr.decode("utf-8", "replace")[-400:])
+    if raw is None:
+        raw = subprocess.run(base[:2] + ["-loglevel", "error"] + base[2:] + [
+            "-vf", f"fps={1 / step},scale={SAMPLE_W}:{h}", *frames_out], check=True, capture_output=True).stdout
     frame_bytes = SAMPLE_W * h * 3
     frames = np.frombuffer(raw[: len(raw) // frame_bytes * frame_bytes], np.uint8).reshape(-1, h, SAMPLE_W, 3)
     out = []
