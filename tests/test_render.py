@@ -42,3 +42,10 @@ def test_render_vertical(sample, tmp_path, layout):
     assert (info["width"], info["height"]) == (1080, 1920)
     assert info["has_audio"]
     assert 3.5 < info["duration"] < 4.6
+
+
+def test_render_original_keeps_landscape(sample, tmp_path):
+    out = render_vertical(sample, tmp_path / "orig.mp4", start=1, duration=3, layout="original",
+                          cfg={"preset": "ultrafast"})
+    info = probe(Path(out))
+    assert (info["width"], info["height"]) == (1280, 720)  # исходник 1280×720 не растягивается

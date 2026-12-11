@@ -105,6 +105,7 @@ jobs:
           curl -sf "$tg/setMyCommands" -H "Content-Type: application/json" -d '{"commands":[
             {"command":"list","description":"Стримеры и галочки"},
             {"command":"run","description":"Обработать последний стрим: /run ник"},
+            {"command":"top5","description":"Топ-5 моментов горизонтально: /top5 ник"},
             {"command":"settings","description":"Настройки стримера: /settings ник"},
             {"command":"status","description":"Что в обработке"},
             {"command":"example","description":"Пример стиля (этап 4)"},

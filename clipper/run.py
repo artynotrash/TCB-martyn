@@ -107,8 +107,8 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
         tg.message(head + f"\n\nКлипов зрителей длиннее {settings['min_len']} с не нашлось "
                           f"(всего клипов: {len(clips)}).")
         return 0
-    tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} "
-                      f"в вертикальном формате.")
+    fmt = "в горизонтальном формате" if settings.get("layout") == "original" else "в вертикальном формате"
+    tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} {fmt}.")
 
     sent = 0
     vod_urls: dict[str, str | None] = {}
@@ -126,7 +126,9 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
                     raise RuntimeError("Twitch отдал только вертикальную версию клипа, пропускаю")
                 render_vertical(src, out, m.start, m.duration, layout, render_cfg)
                 note = "\n⚠️ Взято из клипа, а не из записи стрима: возможны титры автора клипа."
-            tg.video(out, caption_for(idx, len(moments), display, m) + note, duration=m.duration)
+            dims = probe(out)
+            tg.video(out, caption_for(idx, len(moments), display, m) + note,
+                     width=dims["width"], height=dims["height"], duration=m.duration)
             sent += 1
         except Exception as e:  # один сломанный клип не должен останавливать остальные
             traceback.print_exc()
