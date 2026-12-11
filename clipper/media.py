@@ -83,7 +83,7 @@ def clip_media(raw: Path, duration: float, moment: tuple[float, float], width: i
 
 
 def upload_media(report_url: str | None, bot_token: str, clip_id: str, kind: str, path: Path | None) -> bool:
-    """Кладёт превью в Worker (POST /media). kind: v — видео, p — картинка."""
+    """Кладёт превью в Worker (POST /media). kind: v — видео, p — картинка, w — слова речи (JSON)."""
     if not report_url or not path:
         return False
     secret = hashlib.sha256(f"report:{bot_token}".encode()).hexdigest()
@@ -91,7 +91,7 @@ def upload_media(report_url: str | None, bot_token: str, clip_id: str, kind: str
         r = requests.post(report_url.rsplit("/report", 1)[0] + "/media", params={"id": clip_id, "kind": kind},
                           data=path.read_bytes(), timeout=120,
                           headers={"X-Report-Secret": secret,
-                                   "content-type": "video/mp4" if kind == "v" else "image/jpeg"})
+                                   "content-type": {"v": "video/mp4", "w": "application/json"}.get(kind, "image/jpeg")})
         return r.ok
     except requests.RequestException as e:
         print("media upload failed:", e)

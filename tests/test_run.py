@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import clipper.run as run
@@ -197,3 +198,11 @@ def test_raw_height_option_uses_light_stream(monkeypatch, tmp_path):
     settings = {"max_clips": 2, "min_len": 15, "max_len": 60}
     run.process_vod(FakeTg(), "Lacy", stream, "https://hls", settings, {"clips": {"raw_height": 720}}, tmp_path)
     assert renders.srcs == ["https://hls720"] * 2
+
+
+def test_words_file_keeps_fragment_speech(tmp_path):
+    from clipper.speech import Word
+    words = [Word(98.0, 99.0, "before"), Word(100.5, 101.0, "Whoa."), Word(130.0, 130.5, "end."), Word(141.0, 142.0, "after")]
+    f = run.words_file(words, 100.0, 40.0, tmp_path / "w.json")
+    assert json.loads(f.read_text()) == [[0.5, 1.0, "Whoa."], [30.0, 30.5, "end."]]
+    assert run.words_file([], 0, 10, tmp_path / "x.json") is None

@@ -855,6 +855,7 @@ export function cleanClip(b) {
     thumb: str(b.thumb, 200),
     pv: !!b.pv,
     pp: !!b.pp,
+    pw: !!b.pw,
     pv_off: Math.max(0, num(b.pv_off)),
     cam: Array.isArray(b.cam) && b.cam.length === 4 ? b.cam.map((v) => Math.round(Math.max(0, Math.min(1, num(v))) * 10000) / 10000) : null,
     track: Array.isArray(b.track) ? b.track.slice(0, 300).map(pair).map(([t, x]) => [t, Math.max(0, Math.min(1, x))]) : [],
@@ -915,9 +916,9 @@ async function handleMediaUpload(request, env, url) {
   if (request.headers.get("X-Report-Secret") !== expected) return new Response("forbidden", { status: 403 });
   const id = url.searchParams.get("id") || "";
   const kind = url.searchParams.get("kind");
-  if (!CLIP_ID_RE.test(id) || !["v", "p"].includes(kind)) return new Response("bad media", { status: 400 });
+  if (!CLIP_ID_RE.test(id) || !["v", "p", "w"].includes(kind)) return new Response("bad media", { status: 400 });
   const body = await request.arrayBuffer();
-  if (!body.byteLength || body.byteLength > MEDIA_MAX) return new Response("too big", { status: 413 });
+  if (!body.byteLength || body.byteLength > (kind === "w" ? 256 * 1024 : MEDIA_MAX)) return new Response("too big", { status: 413 });
   await env.STATE.put(`media:${kind}:${id}`, body, { expirationTtl: CLIP_DAYS * 86400 });
   return new Response("ok");
 }
@@ -1212,7 +1213,7 @@ async function handleApi(request, env, url) {
     const clips = await loadClips(env);
     await env.STATE.put("clips", JSON.stringify(clips.filter((c) => c.id !== String(body.id))));
     if (CLIP_ID_RE.test(String(body.id))) {
-      await Promise.all(["v", "p"].map((k) => env.STATE.delete(`media:${k}:${body.id}`)));
+      await Promise.all(["v", "p", "w"].map((k) => env.STATE.delete(`media:${k}:${body.id}`)));
     }
     return json({ ok: true });
   }
@@ -1232,14 +1233,18 @@ async function handleApi(request, env, url) {
       const duration = Math.max(3, c.win[1] - c.win[0] - off);
       let idea;
       try {
-        idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang, taste: await tasteFor(env) });
+        // речь фрагмента (секунды от его начала) → секунды превью
+        const w = c.pw ? await env.STATE.get(`media:w:${c.id}`, "json") : null;
+        const words = Array.isArray(w) ? w.map(([a, b, x]) => [a - off, b - off, String(x)]).filter((x) => x[0] >= 0) : null;
+        idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang, taste: await tasteFor(env), words });
       } catch (e) {
         console.error("ai", e && e.message);
         return { error: aiError(e, t) };
       }
       // время из ИИ (от начала превью) → время записи стрима
-      // клип — весь сырой фрагмент, тот же материал, что пришёл в чат
-      const ai = { ...idea, start: c.win[0], end: c.win[1], at: Date.now() };
+      // секунды превью → секунды записи; всегда внутри сырого фрагмента
+      const at = (x) => Math.round(Math.max(c.win[0], Math.min(c.win[1], c.win[0] + off + x)) * 100) / 100;
+      const ai = { ...idea, start: at(idea.start), end: at(idea.end), at: Date.now() };
       const fresh = await loadClips(env);
       const i = fresh.findIndex((x) => x.id === c.id);
       if (i >= 0) {
