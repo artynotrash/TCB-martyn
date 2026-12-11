@@ -76,6 +76,9 @@ const RU = {
   api_run_range: (max) => `Нарезка: от 1 до ${max} клипов`,
   api_no_clip: "Клип не найден — возможно, он старше 30 дней",
   api_no_vod: "Записи стрима нет — собрать нельзя",
+  api_no_ai: "ИИ не подключён: добавьте секрет GEMINI_API_KEY в GitHub и перезапустите деплой",
+  api_ai_limit: "Лимит бесплатного Gemini — попробуйте через минуту",
+  api_ai_fail: "ИИ не ответил",
   api_bad_range: "Границы клипа вне фрагмента или длина меньше 3 с",
   api_no_thumb: "Нет превью",
   commands: [
@@ -159,6 +162,9 @@ const EN = {
   api_run_range: (max) => `Cut: 1 to ${max} clips`,
   api_no_clip: "Clip not found — it may be older than 30 days",
   api_no_vod: "No stream recording — can't build",
+  api_no_ai: "AI is not connected: add the GEMINI_API_KEY secret in GitHub and re-run the deploy",
+  api_ai_limit: "Free Gemini limit reached — try again in a minute",
+  api_ai_fail: "AI did not answer",
   api_bad_range: "Clip bounds are outside the fragment or shorter than 3 s",
   api_no_thumb: "No preview",
   commands: [

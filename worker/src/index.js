@@ -27,6 +27,7 @@
 
 import { APP_HTML } from "./app.js";
 import { tr, UI_LANGS } from "./i18n.js";
+import { aiIdea } from "./ai.js";
 
 export const DEFAULT_SETTINGS = {
   min_len: 15, // секунд
@@ -1007,7 +1008,7 @@ async function handleApi(request, env, url) {
     }
     cards.sort((a, b) => (b.live - a.live) || a.display.localeCompare(b.display));
     const stats = (await env.STATE.get(`stats:${today()}`, "json")) || { runs: 0, clips: 0 };
-    return json({ streamers: cards, jobs: await loadJobs(env), stats, lang });
+    return json({ streamers: cards, jobs: await loadJobs(env), stats, lang, ai: !!env.GEMINI_API_KEY });
   }
 
   if (path === "clips") {
@@ -1067,6 +1068,37 @@ async function handleApi(request, env, url) {
       await Promise.all(["v", "p"].map((k) => env.STATE.delete(`media:${k}:${body.id}`)));
     }
     return json({ ok: true });
+  }
+
+  // ИИ смотрит превью и предлагает монтаж; ответ запоминается в клипе (повторно — только с refresh)
+  if (path === "ai") {
+    if (!env.GEMINI_API_KEY) return json({ error: t("api_no_ai") }, 400);
+    const c = (await loadClips(env)).find((x) => x.id === String(body.id));
+    if (!c) return json({ error: t("api_no_clip") }, 404);
+    if (c.ai && !body.refresh) return json({ ok: true, ai: c.ai });
+    const video = c.pv ? await env.STATE.get(`media:v:${c.id}`, "arrayBuffer") : null;
+    const off = video ? c.pv_off || 0 : 0;
+    const duration = Math.max(3, c.win[1] - c.win[0] - off);
+    const s = streamers[c.login] && streamers[c.login].settings;
+    let idea;
+    try {
+      idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang });
+    } catch (e) {
+      console.error("ai", e && e.message);
+      const limit = e && (e.status === 429 || /quota|rate/i.test(e.message || ""));
+      return json({ error: limit ? t("api_ai_limit") : `${t("api_ai_fail")}: ${String((e && e.message) || e).slice(0, 160)}` }, limit ? 429 : 502);
+    }
+    // время из ИИ (от начала превью) → время записи стрима
+    const ai = {
+      ...idea, start: Math.round((c.win[0] + off + idea.start) * 100) / 100, end: Math.round((c.win[0] + off + idea.end) * 100) / 100, at: Date.now(),
+    };
+    const fresh = await loadClips(env);
+    const i = fresh.findIndex((x) => x.id === c.id);
+    if (i >= 0) {
+      fresh[i].ai = ai;
+      await env.STATE.put("clips", JSON.stringify(fresh));
+    }
+    return json({ ok: true, ai });
   }
 
   if (path === "build") {

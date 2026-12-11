@@ -31,6 +31,7 @@ jobs:
       TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
       TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
       GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}  # необязательно: ИИ-монтажёр в приложении
       KV_TITLE: tcb_state
     defaults:
       run:
@@ -88,6 +89,8 @@ jobs:
           node -e '
             const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_OWNER_ID","TWITCH_CLIENT_ID","TWITCH_CLIENT_SECRET","GH_DISPATCH_TOKEN","WORKER_URL"];
             const out = {}; for (const n of names) out[n] = process.env[n].trim();
+            if ((process.env.GEMINI_API_KEY || "").trim()) out.GEMINI_API_KEY = process.env.GEMINI_API_KEY.trim();
+            else console.log("GEMINI_API_KEY не задан — ИИ-монтажёр выключен");
             require("fs").writeFileSync("secrets.json", JSON.stringify(out));
           '
           npx --yes wrangler@4 secret bulk secrets.json
