@@ -21,7 +21,7 @@ from .config import load_config, streamer_settings
 from .detect import Moment, select_viewer_clips
 from .render import probe, render_vertical
 from .telegram import Telegram, esc
-from .twitch import Twitch, download_clip, vod_timecode
+from .twitch import Twitch, download_clip, vod_stream_url, vod_timecode
 
 
 def env(name: str) -> str:
@@ -43,6 +43,29 @@ def caption_for(idx: int, total: int, display: str, m: Moment) -> str:
         lines.append(f'📍 <a href="https://www.twitch.tv/videos/{c["video_id"]}?t={t}">VOD {t}</a>')
     lines.append(f'🔗 <a href="{c["url"]}">оригинальный клип</a>')
     return "\n".join(lines)
+
+
+def render_from_vod(m: Moment, out: Path, vod_urls: dict, layout: str, render_cfg: dict) -> bool:
+    """Режет момент прямо из записи стрима: там нет субтитров, которые Twitch
+    впечатывает в клипы. False — записи нет (удалена, только для подписчиков и т. п.)."""
+    video_id, offset = m.clip.get("video_id"), m.clip.get("vod_offset")
+    if not video_id or offset is None:
+        return False
+    if video_id not in vod_urls:
+        try:
+            vod_urls[video_id] = vod_stream_url(video_id)
+        except Exception as e:  # noqa: BLE001 — любая ошибка = записи нет, берём клип
+            print(f"VOD {video_id} недоступен: {e}")
+            vod_urls[video_id] = None
+    url = vod_urls[video_id]
+    if not url:
+        return False
+    try:
+        render_vertical(url, out, float(offset) + m.start, m.duration, layout, render_cfg)
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"Не вышло вырезать из VOD {video_id}: {e}")
+        return False
 
 
 def report(url: str | None, bot_token: str, streamer: str, clips: int) -> None:
@@ -84,19 +107,28 @@ def process(login: str, settings_json: str | None, report_url: str | None, workd
         tg.message(head + f"\n\nКлипов зрителей длиннее {settings['min_len']} с не нашлось "
                           f"(всего клипов: {len(clips)}).")
         return 0
-    tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} "
-                      f"в вертикальном формате.")
+    fmt = "в горизонтальном формате" if settings.get("layout") == "original" else "в вертикальном формате"
+    tg.message(head + f"\n\nКлипов зрителей: {len(clips)}. Присылаю топ-{len(moments)} {fmt}.")
 
     sent = 0
+    vod_urls: dict[str, str | None] = {}
+    layout, render_cfg = settings.get("layout", "crop"), config.get("render", {})
     for idx, m in enumerate(moments, 1):
         try:
-            src = download_clip(m.clip["url"], workdir / "src", m.clip["id"])
-            info = probe(src)
-            if info["width"] <= info["height"]:
-                raise RuntimeError("Twitch отдал только вертикальную версию клипа, пропускаю")
             out = workdir / f"{idx:02d}_{login}_{m.clip['id']}.mp4"
-            render_vertical(src, out, m.start, m.duration, settings.get("layout", "crop"), config.get("render", {}))
-            tg.video(out, caption_for(idx, len(moments), display, m), duration=m.duration)
+            note = ""
+            if not render_from_vod(m, out, vod_urls, layout, render_cfg):
+                # Запасной путь: файл самого клипа. В него Twitch впечатывает субтитры,
+                # если автор клипа их включил, — чистой версии у клипа нет.
+                src = download_clip(m.clip["url"], workdir / "src", m.clip["id"])
+                info = probe(src)
+                if info["width"] <= info["height"]:
+                    raise RuntimeError("Twitch отдал только вертикальную версию клипа, пропускаю")
+                render_vertical(src, out, m.start, m.duration, layout, render_cfg)
+                note = "\n⚠️ Взято из клипа, а не из записи стрима: возможны титры автора клипа."
+            dims = probe(out)
+            tg.video(out, caption_for(idx, len(moments), display, m) + note,
+                     width=dims["width"], height=dims["height"], duration=m.duration)
             sent += 1
         except Exception as e:  # один сломанный клип не должен останавливать остальные
             traceback.print_exc()

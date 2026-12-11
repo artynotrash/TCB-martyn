@@ -1,4 +1,6 @@
-"""Рендер вертикального клипа 1080×1920 (H.264 + AAC) с подбором битрейта под лимит Telegram.
+"""Рендер клипа (H.264 + AAC) с подбором битрейта под лимит Telegram.
+
+Вертикальный 1080×1920 (crop / blur) или горизонтальный как в стриме (original, для /topN).
 
 Этап 1: рамка 9:16 стоит по центру (crop) или широкий кадр с размытыми полосами (blur).
 Слежение за людьми (MediaPipe) и плашка с заголовком — этапы 2 и 3.
@@ -10,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 
-def probe(path: Path) -> dict:
+def probe(path: Path | str) -> dict:
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
         check=True, capture_output=True, text=True,
@@ -37,6 +39,10 @@ def crop_window(src_w: int, src_h: int, center_x: float | None = None) -> tuple[
 
 def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920,
                  blur_zoom: float = 1.35) -> str:
+    if layout == "original":
+        # Горизонтальный кадр как в стриме, без обрезки (команда /topN): не больше 1920×1080.
+        return ("[0:v]scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p[v]")
     if layout == "blur":
         fg_w = int(out_w * blur_zoom) // 2 * 2
         return (
@@ -57,7 +63,7 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
     return int(max(500, min(max_kbps, budget_kbps - audio_kbps)))
 
 
-def render_vertical(src: Path, dst: Path, start: float, duration: float, layout: str, cfg: dict) -> Path:
+def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict) -> Path:
     info = probe(src)
     out_w, out_h = cfg.get("width", 1080), cfg.get("height", 1920)
     max_mb = cfg.get("max_file_mb", 48)
