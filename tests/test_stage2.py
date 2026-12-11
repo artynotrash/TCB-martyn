@@ -157,6 +157,9 @@ def test_sample_people_finds_real_camera_switch(tmp_path, monkeypatch):
                     "-map", "[v]", "-c:v", "libx264", str(src)], check=True)
     det = types.SimpleNamespace(detect=lambda img: types.SimpleNamespace(detections=[]))
     monkeypatch.setattr(fr, "_detector", lambda score: contextlib.nullcontext(det))
+    # сам MediaPipe не нужен (на CI нет libEGL): проверяем поиск склеек и выборку кадров
+    fake_mp = types.SimpleNamespace(Image=lambda **k: None, ImageFormat=types.SimpleNamespace(SRGB=1))
+    monkeypatch.setitem(__import__("sys").modules, "mediapipe", fake_mp)
     cuts = []
     samples = fr.sample_people(str(src), 0, 6, 1280, 720, cuts_out=cuts)
     assert len(samples) in (12, 13)
