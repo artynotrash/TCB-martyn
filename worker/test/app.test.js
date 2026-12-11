@@ -155,3 +155,102 @@ test("cleanSettings keeps sane bounds", () => {
     { min_len: 5, max_len: 180, max_clips: 1, lang: "en", layout: "crop" });
   assert.equal(cleanSettings({ min_len: 60, max_len: 30 }).max_len, 65);
 });
+
+test("clips are stored from Actions, listed, built and removed", async () => {
+  const { env, calls, api } = setup();
+  await api("add", { login: "lacy" });
+  const secret = await sha256hex(`report:${BOT}`);
+  const post = (body, sec = secret) => worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": sec, "content-type": "application/json" }, body: JSON.stringify(body),
+  }), env, {});
+  const rec = { id: "job12301", login: "lacy", display: "Lacy", kind: "cut", video_id: "2001", vod: true, n: 1,
+    win: [100, 160], sel: [115, 145], src: [1920, 1080], quote: "no way", why: "чат ×4", score: 3.24,
+    msg: 55, thumb: "TH1", evil: "<script>" };
+  assert.equal((await post(rec, "bad")).status, 403);
+  assert.equal((await post({ ...rec, id: "BAD ID" })).status, 400);
+  await post(rec);
+  await post({ ...rec, id: "job12302", vod: false, kind: "top", url: "javascript:alert(1)" });
+  let clips = (await api("clips")).data.clips;
+  assert.deepEqual(clips.map((c) => c.id), ["job12302", "job12301"]);
+  assert.equal(clips[1].score, 3.2);
+  assert.equal(clips[1].evil, undefined);
+  assert.equal(clips[0].url, "");
+
+  // превью — через getFile Telegram
+  const base = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("/getFile")) return Response.json({ ok: true, result: { file_path: "thumbs/a.jpg" } });
+    if (u.includes("/file/bot")) return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+    return base(url, init);
+  };
+  const th = await worker.fetch(new Request("https://w.example/api/thumb?id=job12301", {
+    headers: { "X-Init-Data": "" },
+  }), env, {});
+  assert.equal(th.status, 401, "превью тоже только владельцу");
+  const ok = await worker.fetch(new Request("https://w.example/api/thumb?id=job12301", {
+    headers: { "X-Init-Data": initData(42) },
+  }), env, {});
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [1, 2, 3]);
+  const { status } = await api("thumb?id=nope");
+  assert.equal(status, 404);
+  globalThis.fetch = base;
+
+  // сборка: границы только внутри фрагмента, запись нужна
+  calls.length = 0;
+  assert.equal((await api("build", { id: "job12302", start: 0, end: 10 })).status, 400, "нет записи");
+  assert.equal((await api("build", { id: "job12301", start: 90, end: 120 })).status, 400, "вне фрагмента");
+  assert.equal((await api("build", { id: "job12301", start: 120, end: 121 })).status, 400, "короче 3 с");
+  assert.equal((await api("build", { id: "zzz999", start: 120, end: 130 })).status, 404);
+  const b = await api("build", { id: "job12301", start: 114, end: 146, format: "crop", frame: 0.3,
+    text: "  Чат   не поверил  ", style: { bg: "black", opacity: 70, weight: 900, outline: 2, pos: "bottom", color: "pink" } });
+  assert.equal(b.status, 200);
+  assert.equal(b.data.job.mode, "build");
+  assert.equal(b.data.job.clip, "job12301");
+  const s = JSON.parse(calls.find((c) => c.url.includes("/dispatches")).body.inputs.settings);
+  assert.equal(s.mode, "build");
+  assert.equal(s.ui_lang, "ru");
+  assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3,
+    text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, pos: "bottom" },
+    display: "Lacy", msg: 55 });
+
+  // готовый клип отмечается в записи
+  await post({ id: "job12301", built: { format: "crop", text: "Чат не поверил", start: 114, end: 146, msg: 60, thumb: "TH2" } });
+  clips = (await api("clips")).data.clips;
+  assert.equal(clips[1].built.thumb, "TH2");
+  await post(rec); // повторный отчёт не стирает сборку
+  assert.equal((await api("clips")).data.clips[1].built.msg, 60);
+
+  await api("clip-remove", { id: "job12302" });
+  assert.deepEqual((await api("clips")).data.clips.map((c) => c.id), ["job12301"]);
+});
+
+test("language switch changes bot texts, commands and job settings", async () => {
+  const { env, calls, api } = setup();
+  assert.equal((await api("state")).data.lang, "ru");
+  calls.length = 0;
+  const r = await api("lang", { lang: "en" });
+  assert.equal(r.data.lang, "en");
+  const cmds = calls.find((c) => c.url.includes("/setMyCommands"));
+  assert.equal(cmds.body.commands[0].description, "Open the app");
+  assert.equal(cmds.body.scope.chat_id, 42);
+  assert.equal((await api("state")).data.lang, "en");
+  assert.equal((await api("run", { login: "nobody", n: 3 })).data.error, "The streamer is not in the list");
+  await api("add", { login: "lacy" });
+  calls.length = 0;
+  await api("run", { login: "lacy", n: 3 });
+  assert.equal(JSON.parse(calls.find((c) => c.url.includes("/dispatches")).body.inputs.settings).ui_lang, "en");
+
+  const secret = await sha256hex(`tg-webhook:${BOT}`);
+  calls.length = 0;
+  await worker.fetch(new Request("https://w.example/telegram", {
+    method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
+    body: JSON.stringify({ message: { text: "/help", chat: { id: 42 }, from: { id: 42 } } }),
+  }), env, {});
+  const sent = calls.find((c) => c.url.includes("/sendMessage"));
+  assert.match(sent.body.text, /Twitch stream clipper/);
+  assert.equal(sent.body.reply_markup.inline_keyboard[0][0].text, "Open the app");
+  assert.equal((await api("lang", { lang: "de" })).data.lang, "ru", "только ru и en");
+});

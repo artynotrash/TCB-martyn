@@ -2,6 +2,10 @@
 // Данные берёт из /api/* (см. handleApi в index.js); каждый запрос несёт initData,
 // которую Telegram подписывает токеном бота, — так Worker знает, что открыл владелец.
 //
+// Вкладки: Стримеры (список, «Нарезать», «Топ») · Клипы (всё, что прислал бот, и редактор:
+// обрезка ±1 с, формат 16:9 / 9:16, рамка, текст и стиль плашки, «Собрать») · Сейчас (ход задач).
+// Язык интерфейса — RU / EN, он же язык сообщений бота.
+//
 // Внимание: это шаблонная строка JS. В коде страницы нельзя использовать обратные
 // кавычки и последовательность «доллар + фигурная скобка».
 
@@ -10,10 +14,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>Нарезчик</title>
+<title>Clipper</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@500;800;900&display=swap" rel="stylesheet">
 <style>
 :root{--ink:#f2f2f5;--mute:#8b889a;--soft:#a9a4bb;--line:rgba(255,255,255,.06);--acc:#c4a6ff;
   --grad:linear-gradient(135deg,#a974ff 0%,#8a4bff 50%,#6d33e0 100%);
@@ -26,17 +30,21 @@ body{min-height:100vh;background:radial-gradient(140% 520px at 50% -60px,#2d1a52
 a{color:var(--acc);text-decoration:none}
 button{font:inherit;color:inherit;cursor:pointer;transition:transform .12s ease}
 button:active{transform:scale(.97)}
+button:disabled{opacity:.45;cursor:default}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #b794ff;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
 .page{padding:20px 16px calc(96px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;max-width:560px;margin:0 auto}
 h1{margin:0;font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
 h2{margin:0;font-size:17px;font-weight:600}
 .sub{margin:4px 0 0;font-size:14px;color:var(--mute)}
+.head{display:flex;align-items:flex-start;gap:12px}
 .card{background:var(--card);border:var(--cardb);box-shadow:var(--cards);border-radius:18px}
+.pad{padding:14px;display:flex;flex-direction:column;gap:12px}
 .row{display:flex;align-items:center;gap:12px}
 .col{display:flex;flex-direction:column;gap:2px;flex:1}
 .name{font-size:16px;font-weight:600}
 .meta{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbl{font-size:13px;color:var(--mute)}
 .btn{height:44px;border-radius:12px;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px;border:0}
 .pri{background:var(--grad);box-shadow:var(--glow);color:#fff}
 .ok{background:linear-gradient(135deg,#2f9e6f,#22795a);color:#fff}
@@ -57,7 +65,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .list{padding:0 14px}
 .item{display:flex;align-items:center;gap:12px;min-height:60px;border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;padding:8px 0;text-align:left}
 .list>.item:last-child{border-bottom:0}
-.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line);background:rgba(11,10,15,.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:8px 8px calc(10px + env(safe-area-inset-bottom));z-index:5}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);background:rgba(11,10,15,.8);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);padding:8px 8px calc(10px + env(safe-area-inset-bottom));z-index:5}
 .tab{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px;min-height:44px;color:var(--mute);font-size:12px;font-weight:500;background:none;border:0}
 .tab.on{color:var(--acc);font-weight:600}
 .tab.on:before{content:"";position:absolute;top:-9px;left:50%;width:28px;height:2px;margin-left:-14px;border-radius:1px;background:#a974ff;box-shadow:0 0 10px #a974ff}
@@ -75,15 +83,23 @@ h2{margin:0;font-size:17px;font-weight:600}
 .stat b{font-size:24px;font-variant-numeric:tabular-nums}
 .stat span{font-size:12px;color:var(--mute)}
 .stepper{display:flex;align-items:center;gap:8px;min-height:62px;border-bottom:1px solid var(--line)}
-.sq{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center}
+.sq{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none}
 .val{min-width:52px;text-align:center;font-size:17px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
-.opt{display:flex;align-items:center;gap:10px;padding:10px;min-height:64px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);text-align:left}
-.opt.on{background:linear-gradient(160deg,rgba(138,75,255,.22),rgba(138,75,255,.06));border-color:rgba(169,116,255,.7);box-shadow:0 0 18px rgba(138,75,255,.25)}
-.chip{min-width:52px;height:40px;padding:0 14px;border-radius:20px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);font-size:14px;font-weight:600}
+.chip{min-width:52px;height:40px;padding:0 14px;border-radius:20px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.03);font-size:14px;font-weight:600;white-space:nowrap;flex-shrink:0}
 .chip.on{background:var(--grad);border-color:transparent;box-shadow:0 6px 16px rgba(138,75,255,.35)}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px;padding:2px 16px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:4px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}
+.seg button{height:40px;border-radius:10px;border:0;background:none;font-size:13px;font-weight:600;color:var(--soft);display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;white-space:nowrap}
+.seg button small{display:block;font-size:11px;font-weight:500;opacity:.75}
+.seg.two button{height:52px;flex-direction:column;gap:1px;line-height:1.15}
+.seg button.on{background:var(--grad);color:#fff;box-shadow:0 4px 12px rgba(138,75,255,.35)}
+.lang{display:flex;padding:3px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);flex:none}
+.lang button{width:40px;height:30px;border-radius:9px;border:0;background:none;font-size:12px;font-weight:700;color:var(--mute)}
+.lang button.on{background:rgba(169,116,255,.25);color:#fff}
 .shade{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:rgba(5,4,8,.74)}
 .shade.anim{animation:fade .18s}.shade.anim .sheet{animation:up .22s ease-out}
-.sheet{border-radius:26px 26px 0 0;padding:10px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;background:linear-gradient(180deg,#24183b 0%,#16111f 55%,#100d16 100%);border-top:1px solid rgba(169,116,255,.32);box-shadow:0 -20px 50px rgba(60,20,120,.4);max-width:560px;width:100%;margin:0 auto}
+.sheet{border-radius:26px 26px 0 0;padding:10px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;background:linear-gradient(180deg,#24183b 0%,#16111f 55%,#100d16 100%);border-top:1px solid rgba(169,116,255,.32);box-shadow:0 -20px 50px rgba(60,20,120,.4);max-width:560px;width:100%;margin:0 auto;max-height:88vh;overflow-y:auto}
 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .num{height:72px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .num b{font-size:24px;line-height:1}
@@ -94,6 +110,42 @@ h2{margin:0;font-size:17px;font-weight:600}
 .toast.err{background:#3a1d24;border-color:rgba(255,77,94,.4)}
 .empty{padding:28px 16px;text-align:center;color:var(--mute);font-size:14px}
 .skel{height:132px;border-radius:18px;background:linear-gradient(90deg,rgba(255,255,255,.03),rgba(255,255,255,.07),rgba(255,255,255,.03));background-size:200% 100%;animation:sk 1.2s infinite}
+.th{position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,#2a1d45,#15101f) center/cover no-repeat}
+.th .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.25)}
+.th[style*="url"] .ph{display:none}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:700;background:rgba(11,10,15,.72);color:#fff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.tag.raw{background:rgba(255,255,255,.12);color:var(--soft)}
+.tag.built{background:rgba(47,158,111,.85)}
+.tag.busy{background:rgba(138,75,255,.85)}
+.tags{position:absolute;left:8px;top:8px;display:flex;gap:6px}
+.dur{position:absolute;right:8px;bottom:8px}
+.stage{display:flex;justify-content:center;padding:14px;border-radius:20px;background:radial-gradient(120% 100% at 50% 0%,rgba(138,75,255,.16),rgba(255,255,255,.02));border:1px solid rgba(169,116,255,.18)}
+.pv{position:relative;overflow:hidden;border-radius:14px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.pv .bg{position:absolute;inset:0;background-repeat:no-repeat}
+.pv .note{position:absolute;left:8px;bottom:8px;right:8px;text-align:center}
+.plw{position:absolute;left:0;right:0;transform:translateY(-50%);text-align:center;pointer-events:none}
+.pl{display:inline-block;font-family:Montserrat,Inter,sans-serif;line-height:1.22;white-space:nowrap}
+.tl{position:relative;height:34px;border-radius:10px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 2px,transparent 2px 8px),rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);overflow:hidden}
+.tl .mo{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.07)}
+.tl .sel{position:absolute;top:0;bottom:0;border-radius:8px;background:linear-gradient(180deg,rgba(169,116,255,.45),rgba(138,75,255,.25));border:2px solid #b38cff;box-shadow:0 0 16px rgba(138,75,255,.5)}
+.tlx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.trim{display:flex;align-items:center;gap:8px}
+.trim .t{flex:1;display:flex;flex-direction:column}
+.trim .t b{font-size:17px;font-variant-numeric:tabular-nums}
+.trim button{height:40px;padding:0 12px;border-radius:12px;font-size:13px;font-weight:600}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:none;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#8a4bff var(--p,50%),rgba(255,255,255,.12) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.4),0 0 0 4px rgba(138,75,255,.35)}
+input[type=range]:disabled{opacity:.35}
+.txt{display:flex;align-items:center;gap:8px;border-radius:14px;padding:0 6px 0 14px;height:52px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04)}
+.txt input{flex:1;background:none;border:0;outline:none;color:var(--ink);font:inherit;font-size:16px}
+.txt input::placeholder{color:#7d7a8c}
+.sws{display:flex;gap:10px;flex-wrap:wrap}
+.sw{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.sw.on{border-color:#fff;box-shadow:0 0 0 3px rgba(169,116,255,.6)}
+.pre{height:52px;border-radius:12px;border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;padding:0 6px;background:#2a2433}
+.pre.on{border-color:#b38cff;box-shadow:0 0 0 2px rgba(169,116,255,.5)}
+.warn{padding:12px 14px;border-radius:14px;font-size:14px;line-height:1.45;background:rgba(255,179,92,.08);border:1px solid rgba(255,179,92,.3);color:#ffd2a1}
 @keyframes sk{to{background-position:-200% 0}}
 @keyframes up{from{transform:translateY(24px);opacity:0}}
 @keyframes fade{from{opacity:0}}
@@ -109,14 +161,128 @@ var INIT = (tg && tg.initData) || "";
 var CRON_MINUTE = 23;
 var LANGS = ["en", "ru", "es", "de", "fr", "pt"];
 var MAX_CUT = 30;
+
+// ---------------------------------------------------------------------------
+// Тексты RU / EN
+
+var TX = {
+  ru: {
+    tabStreamers: "Стримеры", tabClips: "Клипы", tabNow: "Сейчас",
+    loading: "Загружаю…", inList: " в списке · ", onAuto: " на авто-нарезке",
+    searchPh: "Ник или ссылка twitch.tv/…", nobody: "Пока никого. Найдите стримера по нику выше и нажмите «Добавить».",
+    liveFor: "В эфире ", endedAgo: function (a) { return "Стрим закончился " + a + " назад"; }, noVods: "Записей стримов нет", autoOff: "Авто выключено · ",
+    cut: "Нарезать", cutting: "Идёт нарезка", top: "Топ", topClips: "Топ клипов", topRunning: function (n) { return "Топ-" + n + " идёт"; },
+    auto: "Авто", autoAria: "Авто-нарезка", onAir: "в эфире", added: "В списке", add: "Добавить",
+    clipFrom: "Клип от", minLen: "минимальная длина", clipTo: "Клип до", maxLen: "максимальная длина", less: "Меньше", more: "Больше",
+    autoNote: "Авто: после стрима сам пришлю 10 сырых фрагментов — горизонтально, как в стриме. Клип с текстом собирается во вкладке «Клипы».",
+    nowOff: " Сейчас выключено.", titleLang: "Язык заголовков", titleLangNote: "для заголовков от ИИ (скоро)",
+    lastStreams: "Последние стримы", noTitle: "Без названия", processed: " · нарезан",
+    removeStreamer: "Удалить стримера", removeAgain: "Нажмите ещё раз, чтобы удалить", removed: function (n) { return "Удалил " + n; },
+    waitMachine: "Ждёт свободную машину GitHub", waitDetail: "обычно до минуты",
+    kindTop: function (n) { return "Топ-" + n + " клипов зрителей"; }, kindRaw: function (n) { return n + " сырых фрагментов"; },
+    kindCut: function (n) { return "Нарезка" + (n ? " · " + n + " " + W(n) : ""); }, kindBuild: function (f) { return "Сборка клипа · " + FMT()[f]; },
+    trig: { auto: "автозапуск", app: "из приложения", bot: "командой" },
+    nowTitle: "Сейчас", nextCheck: "Следующая проверка стримов в ", runsToday: "запусков сегодня", clipsToday: "клипов сегодня", inWork: "в работе",
+    idle: "Сейчас ничего не обрабатывается.", idle2: "Нажмите «Нарезать» или «Топ» у стримера.", goingFor: " · идёт ",
+    recent: "Недавние", of: " из ", error: "Ошибка", noAnswer: "Не ответил",
+    lastStream: " · последний стрим", close: "Закрыть",
+    cutTitle: "Нарезка", cutText: "Ищу лучшие моменты в записи по чату, громкости и речи — клипы зрителей не учитываю. Пришлю сырые фрагменты (±15 с), а клип с текстом соберёте во вкладке «Клипы».",
+    howMany: "Сколько клипов нужно — от 1 до " + MAX_CUT, cutN: function (n) { return "Нарезать " + n + " " + W(n); }, enterNum: "Введите число от 1 до " + MAX_CUT,
+    topTitle: "Топ клипов от зрителей", topText: "Самые просматриваемые клипы, которые зрители сделали на стриме. Режу их из записи: горизонтально и без титров.",
+    sendTop: function (n) { return "Прислать топ-" + n + " " + W(n); },
+    startedTop: function (n) { return "Запустил топ-" + n + ". Клипы придут в чат с ботом"; }, startedCut: function (n) { return "Запустил нарезку " + n + " " + W(n) + ". Придут в чат с ботом"; },
+    numRange: "Число клипов — от 1 до " + MAX_CUT, addedOk: "Добавил. Авто-нарезка включена",
+    clipsTitle: "Клипы", clipsSub: function (n) { return n + " " + W(n) + " за 30 дней · нажмите, чтобы собрать"; },
+    all: "Все", noClips: "Здесь появятся все клипы, которые пришлёт бот. Нажмите «Нарезать» или «Топ» у стримера.",
+    kAuto: "Авто", kCut: "Нарезка", kTop: "Топ", tRaw: "сырой", tBuilt: function (f) { return "собран · " + FMT()[f]; }, tBusy: "собирается…", tNoVod: "без записи",
+    editor: "Редактор", trimT: "Обрезка", start: "Начало", end: "Конец", earlier: "−1 с", later: "+1 с", sec: "с", reset: "Сбросить",
+    moment: "найденный момент", format: "Формат", fWide: "16:9", fCrop: "9:16 рамка", fBlur: "9:16 размытие",
+    fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие",
+    frame: "Рамка", byPeople: "По людям", byPeopleNote: "рамка сама поедет за людьми", left: "левее", right: "правее",
+    text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
+    build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
+    buildStarted: "Собираю. Готовый клип придёт в чат через 2–5 минут", noVod: "Записи этого стрима больше нет — собрать клип нельзя, только посмотреть в чате.",
+    removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
+    styleTitle: "Стиль плашки", presets: "Готовые", pClassic: "Классика", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
+    plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
+    errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
+  },
+  en: {
+    tabStreamers: "Streamers", tabClips: "Clips", tabNow: "Now",
+    loading: "Loading…", inList: " in the list · ", onAuto: " on auto cut",
+    searchPh: "Name or twitch.tv/… link", nobody: "Nobody yet. Find a streamer by name above and tap «Add».",
+    liveFor: "Live for ", endedAgo: function (a) { return "Stream ended " + a + " ago"; }, noVods: "No stream recordings", autoOff: "Auto off · ",
+    cut: "Cut", cutting: "Cutting", top: "Top", topClips: "Top clips", topRunning: function (n) { return "Top " + n + " running"; },
+    auto: "Auto", autoAria: "Auto cut", onAir: "live", added: "Added", add: "Add",
+    clipFrom: "Clip from", minLen: "minimum length", clipTo: "Clip up to", maxLen: "maximum length", less: "Less", more: "More",
+    autoNote: "Auto: after a stream I'll send 10 raw fragments — horizontal, as streamed. Build a clip with text in the «Clips» tab.",
+    nowOff: " Currently off.", titleLang: "Title language", titleLangNote: "for AI titles (soon)",
+    lastStreams: "Recent streams", noTitle: "Untitled", processed: " · cut",
+    removeStreamer: "Remove streamer", removeAgain: "Tap again to remove", removed: function (n) { return "Removed " + n; },
+    waitMachine: "Waiting for a free GitHub machine", waitDetail: "usually under a minute",
+    kindTop: function (n) { return "Top " + n + " viewer clips"; }, kindRaw: function (n) { return n + " raw fragments"; },
+    kindCut: function (n) { return "Cut" + (n ? " · " + n + " " + W(n) : ""); }, kindBuild: function (f) { return "Building a clip · " + FMT()[f]; },
+    trig: { auto: "auto", app: "from the app", bot: "by command" },
+    nowTitle: "Now", nextCheck: "Next stream check at ", runsToday: "runs today", clipsToday: "clips today", inWork: "in progress",
+    idle: "Nothing is processing right now.", idle2: "Tap «Cut» or «Top» on a streamer.", goingFor: " · for ",
+    recent: "Recent", of: " of ", error: "Error", noAnswer: "No answer",
+    lastStream: " · last stream", close: "Close",
+    cutTitle: "Cut", cutText: "I look for the best moments in the recording by chat, loudness and speech — viewer clips aren't used. You get raw fragments (±15 s); build a clip with text in the «Clips» tab.",
+    howMany: "How many clips — 1 to " + MAX_CUT, cutN: function (n) { return "Cut " + n + " " + W(n); }, enterNum: "Enter a number from 1 to " + MAX_CUT,
+    topTitle: "Top viewer clips", topText: "The most viewed clips viewers made on the stream. Cut from the recording: horizontal, no captions.",
+    sendTop: function (n) { return "Send top " + n + " " + W(n); },
+    startedTop: function (n) { return "Started top " + n + ". Clips will arrive in the bot chat"; }, startedCut: function (n) { return "Started cutting " + n + " " + W(n) + ". They'll arrive in the bot chat"; },
+    numRange: "Number of clips — 1 to " + MAX_CUT, addedOk: "Added. Auto cut is on",
+    clipsTitle: "Clips", clipsSub: function (n) { return n + " " + W(n) + " in 30 days · tap one to build it"; },
+    all: "All", noClips: "Every clip the bot sends shows up here. Tap «Cut» or «Top» on a streamer.",
+    kAuto: "Auto", kCut: "Cut", kTop: "Top", tRaw: "raw", tBuilt: function (f) { return "built · " + FMT()[f]; }, tBusy: "building…", tNoVod: "no recording",
+    editor: "Editor", trimT: "Trim", start: "Start", end: "End", earlier: "−1 s", later: "+1 s", sec: "s", reset: "Reset",
+    moment: "found moment", format: "Format", fWide: "16:9", fCrop: "9:16 frame", fBlur: "9:16 blur",
+    fWideS: "as streamed", fCropS: "frame", fBlurS: "blur",
+    frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame follows people by itself", left: "left", right: "right",
+    text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
+    build: "Build clip", building: "Building…", buildAgain: "Build again",
+    buildStarted: "Building. The clip will arrive in the bot chat in 2–5 minutes", noVod: "This stream's recording is gone — the clip can't be built, only watched in the chat.",
+    removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
+    styleTitle: "Plate style", presets: "Presets", pClassic: "Classic", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
+    plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Position", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
+    errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
+  }
+};
+var LANG = "ru";
+try { LANG = localStorage.getItem("uiLang") === "en" ? "en" : "ru"; } catch (e) {}
+function t(k) {
+  var v = TX[LANG][k];
+  if (v === undefined) v = TX.ru[k];
+  if (typeof v === "function") return v.apply(null, Array.prototype.slice.call(arguments, 1));
+  return v;
+}
+function W(n) {
+  if (LANG === "en") return n === 1 ? "clip" : "clips";
+  var a = n % 10, b = n % 100;
+  if (a === 1 && b !== 11) return "клип";
+  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return "клипа";
+  return "клипов";
+}
+function FMT() { return { wide: t("fWide"), crop: t("fCrop"), blur: t("fBlur") }; }
+
+// ---------------------------------------------------------------------------
+// Состояние
+
 var S = { tab: "list", streamers: [], jobs: [], stats: {}, open: null, q: "", results: [], sheet: null, sheetKind: "top", topN: 5, runN: "8",
-  loading: true, error: "", history: {}, confirmDel: false, pending: {} };
+  loading: true, error: "", history: {}, confirmDel: false, pending: {},
+  clips: null, clipFilter: "all", edit: null, ed: null, confirmClipDel: false, thumbs: {} };
 try { S.runN = localStorage.getItem("cutN") || "8"; } catch (e) {}
 var root = document.getElementById("root");
 var layer = document.getElementById("layer");
 
 var I = {
   people: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1-3.4 3.7-5.2 7-5.2s6 1.8 7 5.2"/></svg>',
+  film: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10 9.5v5l4.2-2.5z"/></svg>',
   clock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l2.8 1.8"/></svg>',
   play: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 5.5v13l10-6.5z"/></svg>',
   rank: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 19v-6M12 19V6M18 19v-9"/></svg>',
@@ -126,7 +292,12 @@ var I = {
   arrow: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>',
   check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0b0a0f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-  x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+  x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  wand: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L15.5 8.5M14 5l.6 1.4L16 7l-1.4.6L14 9l-.6-1.4L12 7l1.4-.6zM18.5 10.5l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/></svg>',
+  brush: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4.5l5 5-7.5 7.5h-5v-5z"/><path d="M7 17l-2.5 2.5"/></svg>',
+  person: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3"/><path d="M6.5 19c.8-3 2.9-4.6 5.5-4.6s4.7 1.6 5.5 4.6"/><path d="M3.5 7V4.5h2.5M20.5 7V4.5H18M3.5 17v2.5h2.5M20.5 17v2.5H18"/></svg>',
+  quote: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18v-5.5C5 9 6.5 7 9.5 6M13 18v-5.5C13 9 14.5 7 17.5 6"/></svg>',
+  none: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8a96" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7.5"/><path d="M6.8 17.2L17.2 6.8"/></svg>'
 };
 
 function esc(s) {
@@ -140,22 +311,20 @@ function haptic(kind) {
     else tg.HapticFeedback.impactOccurred("light");
   } catch (e) {}
 }
-function word(n) {
-  var a = n % 10, b = n % 100;
-  if (a === 1 && b !== 11) return "клип";
-  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return "клипа";
-  return "клипов";
-}
 function ago(ms) {
   var m = Math.max(1, Math.round((Date.now() - ms) / 60000));
-  if (m < 60) return m + " мин";
+  if (m < 60) return m + t("min");
   var h = Math.round(m / 60);
-  if (h < 24) return h + " ч";
-  return Math.round(h / 24) + " дн.";
+  if (h < 24) return h + t("h");
+  return Math.round(h / 24) + t("d");
 }
 function dur(sec) {
   var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
-  return h ? h + " ч " + m + " мин" : m + " мин";
+  return h ? t("hm", h, m) : m + t("min");
+}
+function mmss(sec) {
+  sec = Math.max(0, Math.round(sec));
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
 }
 function hhmm(ms) {
   var d = new Date(ms);
@@ -185,7 +354,7 @@ function api(path, body) {
     body: body ? JSON.stringify(body) : undefined
   }).then(function (r) {
     return r.json().catch(function () { return {}; }).then(function (d) {
-      if (!r.ok) throw new Error(d.error || "Ошибка " + r.status);
+      if (!r.ok) throw new Error(d.error || t("errN") + r.status);
       return d;
     });
   });
@@ -211,33 +380,84 @@ function activeJobs() {
 function jobFor(login, mode) {
   return activeJobs().find(function (j) { return j.login === login && j.mode === mode; });
 }
+function buildJob(clipId) {
+  return activeJobs().find(function (j) { return j.mode === "build" && j.clip === clipId; });
+}
 function byLogin(login) { return S.streamers.find(function (s) { return s.login === login; }); }
+function clipById(id) { return (S.clips || []).find(function (c) { return c.id === id; }); }
 
+// ---------------------------------------------------------------------------
+// Превью клипов: картинку отдаёт Worker (/api/thumb), она приходит blob'ом
+
+var thumbQueue = [], thumbBusy = 0;
+function thumbKey(c, built) { return c.id + (built ? ":b" : ""); }
+function thumbStyle(key) {
+  var u = S.thumbs[key];
+  return u && u !== "x" ? "background-image:url('" + u + "')" : "";
+}
+function needThumb(c) {
+  if (!c.thumb) return;
+  var key = thumbKey(c);
+  if (S.thumbs[key] !== undefined) return;
+  S.thumbs[key] = null;
+  thumbQueue.push(c.id);
+  pumpThumbs();
+}
+function pumpThumbs() {
+  while (thumbBusy < 4 && thumbQueue.length) {
+    var id = thumbQueue.shift();
+    thumbBusy++;
+    fetch("/api/thumb?id=" + encodeURIComponent(id), { headers: { "X-Init-Data": INIT } })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.blob(); })
+      .then((function (key) { return function (b) { S.thumbs[key] = URL.createObjectURL(b); paintThumbs(key); }; })(id))
+      .catch((function (key) { return function () { S.thumbs[key] = "x"; }; })(id))
+      .then(function () { thumbBusy--; pumpThumbs(); });
+  }
+}
+function paintThumbs(key) {
+  var els = document.querySelectorAll('[data-th="' + key + '"]');
+  for (var i = 0; i < els.length; i++) els[i].style.backgroundImage = "url('" + S.thumbs[key] + "')";
+}
+
+// ---------------------------------------------------------------------------
+// Общие куски
+
+function langSwitch() {
+  return '<div class="lang" role="group" aria-label="Language">' + ["ru", "en"].map(function (l) {
+    return '<button class="' + (LANG === l ? "on" : "") + '" aria-pressed="' + (LANG === l) + '" data-act="lang" data-v="' + l + '">' + l.toUpperCase() + "</button>";
+  }).join("") + "</div>";
+}
+function pageHead(title, sub) {
+  return '<div class="head"><div class="col"><h1>' + title + '</h1><p class="sub">' + sub + "</p></div>" + langSwitch() + "</div>";
+}
 function statusLine(s) {
-  if (s.live) return { text: "В эфире " + dur((Date.now() - s.liveSince) / 1000), color: "#ff8a96" };
-  var t = s.lastEnded ? "Стрим закончился " + ago(s.lastEnded) + " назад" : "Записей стримов нет";
-  return { text: (s.enabled ? "" : "Авто выключено · ") + t, color: "var(--mute)" };
+  if (s.live) return { text: t("liveFor") + dur((Date.now() - s.liveSince) / 1000), color: "#ff8a96" };
+  var x = s.lastEnded ? t("endedAgo", ago(s.lastEnded)) : t("noVods");
+  return { text: (s.enabled ? "" : t("autoOff")) + x, color: "var(--mute)" };
 }
 function runButtons(s, big) {
-  var r = jobFor(s.login, "run"), t = jobFor(s.login, "top");
+  var r = jobFor(s.login, "run"), tp = jobFor(s.login, "top");
   var h = big ? "48px" : "44px";
   return '<div class="grid2">' +
-    '<button class="btn ' + (r ? "ok" : "pri") + '" style="height:' + h + '" data-act="run" data-login="' + esc(s.login) + '">' + I.play + (r ? "Идёт нарезка" : "Нарезать") + "</button>" +
-    '<button class="btn ghost" style="height:' + h + '" data-act="top" data-login="' + esc(s.login) + '">' + I.rank + (t ? "Топ-" + t.n + " идёт" : (big ? "Топ клипов" : "Топ")) + "</button></div>";
+    '<button class="btn ' + (r ? "ok" : "pri") + '" style="height:' + h + '" data-act="run" data-login="' + esc(s.login) + '">' + I.play + (r ? t("cutting") : t("cut")) + "</button>" +
+    '<button class="btn ghost" style="height:' + h + '" data-act="top" data-login="' + esc(s.login) + '">' + I.rank + (tp ? t("topRunning", tp.n) : (big ? t("topClips") : t("top"))) + "</button></div>";
 }
 function toggle(on, login) {
-  return '<button class="tog' + (on ? " on" : "") + '" aria-pressed="' + on + '" aria-label="Авто-нарезка" data-act="auto" data-login="' + esc(login) + '"><i></i><span>Авто</span></button>';
+  return '<button class="tog' + (on ? " on" : "") + '" aria-pressed="' + on + '" aria-label="' + t("autoAria") + '" data-act="auto" data-login="' + esc(login) + '"><i></i><span>' + t("auto") + "</span></button>";
 }
+
+// ---------------------------------------------------------------------------
+// Стримеры
 
 function viewList() {
   var on = S.streamers.filter(function (s) { return s.enabled; }).length;
-  var h = '<div><h1>Стримеры</h1><p class="sub">' + (S.loading ? "Загружаю…" : S.streamers.length + " в списке · " + on + " на авто-нарезке") + "</p></div>" +
+  var h = pageHead(t("tabStreamers"), S.loading ? t("loading") : S.streamers.length + t("inList") + on + t("onAuto")) +
     '<div style="display:flex;flex-direction:column;gap:8px"><div class="card search">' + I.search +
-    '<input id="q" value="' + esc(S.q) + '" placeholder="Ник или ссылка twitch.tv/…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>' +
+    '<input id="q" value="' + esc(S.q) + '" placeholder="' + esc(t("searchPh")) + '" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>' +
     '<div id="results"></div></div>';
   if (S.loading) return h + '<div class="skel"></div><div class="skel"></div>';
   if (S.error) return h + '<div class="card empty">' + esc(S.error) + "</div>";
-  if (!S.streamers.length) return h + '<div class="card empty">Пока никого. Найдите стримера по нику выше и нажмите «Добавить».</div>';
+  if (!S.streamers.length) return h + '<div class="card empty">' + t("nobody") + "</div>";
   S.streamers.forEach(function (s) {
     var st = statusLine(s);
     h += '<div class="card" style="padding:14px;display:flex;flex-direction:column;gap:14px"><div class="row">' +
@@ -255,8 +475,8 @@ function viewResults() {
   if (!S.results.length) { box.innerHTML = ""; return; }
   box.innerHTML = '<div class="card list">' + S.results.map(function (r) {
     return '<button class="item" data-act="add" data-login="' + esc(r.login) + '">' + av(r.avatar, r.display, 36) + "</span>" +
-      '<span class="col"><span style="font-size:15px;font-weight:600">' + esc(r.display) + '</span><span class="meta">' + (r.live ? "в эфире" : "twitch.tv/" + esc(r.login)) + "</span></span>" +
-      '<span style="font-size:14px;font-weight:600;color:' + (r.added ? "var(--mute)" : "var(--acc)") + '">' + (r.added ? "В списке" : "Добавить") + "</span></button>";
+      '<span class="col"><span style="font-size:15px;font-weight:600">' + esc(r.display) + '</span><span class="meta">' + (r.live ? t("onAir") : "twitch.tv/" + esc(r.login)) + "</span></span>" +
+      '<span style="font-size:14px;font-weight:600;color:' + (r.added ? "var(--mute)" : "var(--acc)") + '">' + (r.added ? t("added") : t("add")) + "</span></button>";
   }).join("") + "</div>";
 }
 
@@ -265,49 +485,260 @@ function viewStreamer() {
   if (!s) { S.open = null; return viewList(); }
   var c = s.settings;
   var steppers = [
-    ["min_len", "Клип от", "минимальная длина", c.min_len + " с", 5],
-    ["max_len", "Клип до", "максимальная длина", c.max_len + " с", 5]
+    ["min_len", t("clipFrom"), t("minLen"), c.min_len + " " + t("sec"), 5],
+    ["max_len", t("clipTo"), t("maxLen"), c.max_len + " " + t("sec"), 5]
   ];
   var h = '<div style="display:flex;align-items:center;gap:14px">' + av(s.avatar, s.display, 64, "rgba(169,116,255,.55)") +
     (s.live ? '<span class="live">LIVE</span>' : "") + "</span>" +
     '<div class="col"><h1 style="font-size:24px">' + esc(s.display) + '</h1><a href="https://twitch.tv/' + esc(s.login) + '" data-act="link" style="font-size:14px">twitch.tv/' + esc(s.login) + "</a></div>" +
     toggle(s.enabled, s.login) + "</div>" + runButtons(s, true) +
-    '<p style="margin:-6px 2px 0;font-size:13px;line-height:1.45;color:var(--mute)">Авто: после стрима сам пришлю 10 сырых фрагментов — горизонтально, как в стриме.' +
-    (s.enabled ? "" : " Сейчас выключено.") + "</p>" +
+    '<p style="margin:-6px 2px 0;font-size:13px;line-height:1.45;color:var(--mute)">' + t("autoNote") + (s.enabled ? "" : t("nowOff")) + "</p>" +
     '<section class="card" style="padding:4px 14px;display:flex;flex-direction:column">';
   steppers.forEach(function (st) {
     h += '<div class="stepper"><span class="col"><span style="font-size:15px;font-weight:500">' + st[1] + '</span><span style="font-size:12px;color:var(--mute)">' + st[2] + "</span></span>" +
-      '<button class="sq ghost" aria-label="Меньше" data-act="step" data-f="' + st[0] + '" data-d="-' + st[4] + '">' + I.minus + "</button>" +
+      '<button class="sq ghost" aria-label="' + t("less") + '" data-act="step" data-f="' + st[0] + '" data-d="-' + st[4] + '">' + I.minus + "</button>" +
       '<span class="val">' + st[3] + "</span>" +
-      '<button class="sq ghost" aria-label="Больше" data-act="step" data-f="' + st[0] + '" data-d="' + st[4] + '">' + I.plus + "</button></div>";
+      '<button class="sq ghost" aria-label="' + t("more") + '" data-act="step" data-f="' + st[0] + '" data-d="' + st[4] + '">' + I.plus + "</button></div>";
   });
-  h += '<div style="display:flex;flex-direction:column;gap:10px;padding:14px 0"><span style="font-size:15px;font-weight:500">Вёрстка</span><div class="grid2">' +
-    [["crop", "9:16", "рамка по людям", "var(--grad)"], ["blur", "Размытие", "широкий кадр", "linear-gradient(rgba(255,255,255,.12) 0 28%,#8a4bff 28% 72%,rgba(255,255,255,.12) 72%)"]].map(function (l) {
-      return '<button class="opt' + (c.layout === l[0] ? " on" : "") + '" data-act="set" data-f="layout" data-v="' + l[0] + '"><span style="width:22px;height:40px;border-radius:5px;flex:none;background:' + l[3] + '"></span>' +
-        '<span class="col"><span style="font-size:14px;font-weight:600">' + l[1] + '</span><span style="font-size:12px;color:var(--mute)">' + l[2] + "</span></span></button>";
-    }).join("") + "</div></div>" +
-    '<div style="display:flex;flex-direction:column;gap:10px;padding:4px 0 14px"><span style="font-size:15px;font-weight:500">Язык заголовков</span><div style="display:flex;flex-wrap:wrap;gap:8px">' +
+  h += '<div style="display:flex;flex-direction:column;gap:10px;padding:14px 0"><span class="col"><span style="font-size:15px;font-weight:500">' + t("titleLang") + '</span><span style="font-size:12px;color:var(--mute)">' + t("titleLangNote") + '</span></span><div style="display:flex;flex-wrap:wrap;gap:8px">' +
     LANGS.map(function (g) {
       return '<button class="chip' + (c.lang === g ? " on" : "") + '" data-act="set" data-f="lang" data-v="' + g + '">' + g.toUpperCase() + "</button>";
     }).join("") + "</div></div></section>";
   var hist = S.history[s.login];
-  h += '<section style="display:flex;flex-direction:column;gap:8px"><h2>Последние стримы</h2><div class="card list">';
-  if (!hist) h += '<div class="empty">Загружаю…</div>';
-  else if (!hist.length) h += '<div class="empty">Записей стримов нет</div>';
+  h += '<section style="display:flex;flex-direction:column;gap:8px"><h2>' + t("lastStreams") + '</h2><div class="card list">';
+  if (!hist) h += '<div class="empty">' + t("loading") + "</div>";
+  else if (!hist.length) h += '<div class="empty">' + t("noVods") + "</div>";
   else hist.forEach(function (v) {
     var d = new Date(v.created);
-    h += '<a class="item" href="' + esc(v.url) + '" data-act="link" style="color:var(--ink)"><span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:500">' + esc(v.title || "Без названия") + "</span>" +
-      '<span style="font-size:12px;color:var(--mute)">' + d.getDate() + "." + String(d.getMonth() + 1).padStart(2, "0") + " · " + dur(v.seconds) + (v.processed ? " · нарезан" : "") + "</span></span>" +
+    h += '<a class="item" href="' + esc(v.url) + '" data-act="link" style="color:var(--ink)"><span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:500">' + esc(v.title || t("noTitle")) + "</span>" +
+      '<span style="font-size:12px;color:var(--mute)">' + d.getDate() + "." + String(d.getMonth() + 1).padStart(2, "0") + " · " + dur(v.seconds) + (v.processed ? t("processed") : "") + "</span></span>" +
       '<span style="color:var(--mute);display:flex">' + I.arrow + "</span></a>";
   });
   h += "</div></section>" +
     '<button class="btn" style="height:48px;border-radius:14px;border:1px solid rgba(255,77,94,.28);background:rgba(255,77,94,.06);color:#ff8a96" data-act="remove" data-login="' + esc(s.login) + '">' +
-    (S.confirmDel ? "Нажмите ещё раз, чтобы удалить" : "Удалить стримера") + "</button>";
+    (S.confirmDel ? t("removeAgain") : t("removeStreamer")) + "</button>";
   return h;
 }
 
+// ---------------------------------------------------------------------------
+// Клипы
+
+function clipTags(c) {
+  var k = { auto: t("kAuto"), cut: t("kCut"), top: t("kTop") }[c.kind] || "";
+  var st;
+  if (buildJob(c.id)) st = '<span class="tag busy">' + t("tBusy") + "</span>";
+  else if (c.built) st = '<span class="tag built">' + esc(t("tBuilt", c.built.format)) + "</span>";
+  else if (!c.vod) st = '<span class="tag raw">' + t("tNoVod") + "</span>";
+  else st = '<span class="tag raw">' + t("tRaw") + "</span>";
+  return '<span class="tags"><span class="tag">' + k + "</span>" + st + "</span>";
+}
+function viewClips() {
+  var all = S.clips || [];
+  var h = pageHead(t("clipsTitle"), S.clips ? t("clipsSub", all.length) : t("loading"));
+  if (!S.clips) return h + '<div class="skel" style="height:220px"></div><div class="skel" style="height:220px"></div>';
+  if (!all.length) return h + '<div class="card empty">' + t("noClips") + "</div>";
+  var who = [];
+  all.forEach(function (c) { if (who.indexOf(c.login) < 0) who.push(c.login); });
+  if (who.length > 1) {
+    h += '<div class="chips"><button class="chip' + (S.clipFilter === "all" ? " on" : "") + '" data-act="cf" data-v="all">' + t("all") + "</button>" +
+      who.map(function (l) {
+        var c = all.find(function (x) { return x.login === l; });
+        return '<button class="chip' + (S.clipFilter === l ? " on" : "") + '" data-act="cf" data-v="' + esc(l) + '">' + esc(c.display || l) + "</button>";
+      }).join("") + "</div>";
+  }
+  var list = all.filter(function (c) { return S.clipFilter === "all" || c.login === S.clipFilter; });
+  list.forEach(function (c) {
+    needThumb(c);
+    var s = byLogin(c.login) || {};
+    var line = c.quote ? "«" + c.quote + "»" : c.title ? "«" + c.title + "»" : c.why || c.stream_title || "";
+    var meta = "#" + c.n + (c.views ? " · 👁 " + c.views : c.score ? " · ⭐ " + c.score : "") + " · " + ago(c.created);
+    h += '<button class="card" style="padding:10px;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%" data-act="edit" data-id="' + esc(c.id) + '">' +
+      '<span class="th" data-th="' + esc(thumbKey(c)) + '" style="' + thumbStyle(thumbKey(c)) + '"><span class="ph">' + I.film + "</span>" + clipTags(c) +
+      '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
+      '<span class="row" style="gap:10px;padding:0 4px 4px">' + av(s.avatar, c.display, 32) + "</span>" +
+      '<span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:600">' + esc(line || c.display) + "</span>" +
+      '<span class="meta">' + esc(c.display) + " · " + esc(meta) + "</span></span>" +
+      '<span style="color:var(--mute);display:flex">' + I.arrow + "</span></span></button>";
+  });
+  return h;
+}
+
+// ---------------------------------------------------------------------------
+// Редактор
+
+var PLATE = { white: "255,255,255", black: "17,17,17", purple: "138,75,255", yellow: "255,210,31", red: "255,59,78" };
+var PRESETS = [
+  ["pClassic", { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0 }],
+  ["pDark", { bg: "black", opacity: 75, color: "white", weight: 800, outline: 0 }],
+  ["pOutline", { bg: "none", opacity: 100, color: "white", weight: 900, outline: 2 }],
+  ["pNeon", { bg: "purple", opacity: 90, color: "white", weight: 900, outline: 0 }],
+  ["pYellow", { bg: "yellow", opacity: 100, color: "black", weight: 900, outline: 0 }]
+];
+var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0, pos: "top" };
+
+function loadJSON(key, def) {
+  try { var v = JSON.parse(localStorage.getItem(key) || "null"); return v || def; } catch (e) { return def; }
+}
+function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+
+function openEditor(id) {
+  var c = clipById(id);
+  if (!c) return;
+  var saved = loadJSON("ed:" + id, null);
+  var b = c.built || {};
+  S.ed = saved || {
+    start: b.start || c.sel[0], end: b.end || c.sel[1],
+    format: b.format || loadJSON("fmt", "crop"), frame: 0.5, auto: true, text: b.text || "",
+    style: Object.assign({}, DEFAULT_STYLE, loadJSON("plateStyle", {}))
+  };
+  S.edit = id; S.confirmClipDel = false;
+  render();
+  window.scrollTo(0, 0);
+}
+function saveEd() {
+  if (!S.edit || !S.ed) return;
+  saveJSON("ed:" + S.edit, S.ed);
+  saveJSON("fmt", S.ed.format);
+  saveJSON("plateStyle", S.ed.style);
+}
+
+function strokeShadow(px, rgb) {
+  if (!px) return "none";
+  var d = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0], [-.7, -.7], [.7, .7], [-.7, .7], [.7, -.7]];
+  return d.map(function (p) { return (p[0] * px).toFixed(1) + "px " + (p[1] * px).toFixed(1) + "px 0 rgb(" + rgb + ")"; }).join(",");
+}
+function contrastRgb(name) {
+  var p = PLATE[name].split(",").map(Number);
+  return (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / 255 > 0.55 ? "0,0,0" : "255,255,255";
+}
+// Перенос и размер шрифта — как в plate.py: не больше 2 строк, шрифт уменьшается, пока не влезет.
+var measureCtx = document.createElement("canvas").getContext("2d");
+function wrapWords(words, maxW) {
+  var lines = [];
+  for (var i = 0; i < words.length; i++) {
+    var w = words[i];
+    if (lines.length && measureCtx.measureText(lines[lines.length - 1] + " " + w).width <= maxW) lines[lines.length - 1] += " " + w;
+    else {
+      if (measureCtx.measureText(w).width > maxW) return null;
+      lines.push(w);
+    }
+  }
+  return lines.length <= 2 ? lines : null;
+}
+function fitPlate(txt, weight, w, hgt) {
+  var vertical = hgt > w;
+  var base = vertical ? 0.062 * w : 0.058 * hgt, maxW = w * (vertical ? 0.82 : 0.62);
+  var step = base * 2 / 63, words = txt.split(" "), size, lines;
+  for (size = base; size >= base * 0.55; size -= step) {
+    measureCtx.font = weight + " " + size.toFixed(2) + "px Montserrat";
+    lines = wrapWords(words, maxW);
+    if (lines) return { lines: lines, size: size };
+  }
+  size += step;
+  measureCtx.font = weight + " " + size.toFixed(2) + "px Montserrat";
+  lines = [""];
+  for (var i = 0; i < txt.length; i++) {
+    var cur = lines[lines.length - 1];
+    if (cur && measureCtx.measureText(cur + txt[i]).width > maxW) lines.push(txt[i]); else lines[lines.length - 1] = cur + txt[i];
+  }
+  if (lines.length > 2) { lines = lines.slice(0, 2); lines[1] = lines[1].slice(0, -1) + "…"; }
+  return { lines: lines, size: size };
+}
+// Плашка в превью: те же пропорции, что в plate.py (размер, отступы, место по высоте).
+function plateHtml(text, st, w, hgt, sample) {
+  var txt = String(text || "").replace(/\s+/g, " ").trim() || (sample ? t("sample") : "");
+  if (!txt) return "";
+  var vertical = hgt > w;
+  var fit = fitPlate(txt, st.weight, w, hgt), size = fit.size;
+  var y = { top: vertical ? 16 : 13, middle: 50, bottom: vertical ? 80 : 85 }[st.pos] || 16;
+  var bg = st.bg === "none" ? "transparent" : "rgba(" + PLATE[st.bg] + "," + (st.opacity / 100) + ")";
+  var stroke = [0, size * 0.06, size * 0.12][st.outline] || 0;
+  return '<div class="plw" style="top:' + y + '%"><span class="pl" style="max-width:' + (vertical ? 82 : 62) + "%;font-size:" + size.toFixed(1) +
+    "px;font-weight:" + st.weight + ";padding:" + (size * 0.34).toFixed(1) + "px " + (size * 0.6).toFixed(1) + "px;border-radius:" + (size * 0.36).toFixed(1) +
+    "px;background:" + bg + ";color:rgb(" + PLATE[st.color] + ");text-shadow:" + strokeShadow(stroke, contrastRgb(st.color)) + '">' + fit.lines.map(esc).join("<br>") + "</span></div>";
+}
+function previewInner(c, ed, maxH, sample) {
+  var key = thumbKey(c);
+  var img = thumbStyle(key);
+  var w, hgt, inner;
+  if (ed.format === "wide") {
+    w = Math.min(maxH * 16 / 9, 360); hgt = w * 9 / 16;
+    inner = '<div class="bg" data-th="' + esc(key) + '" style="' + img + ';background-size:cover;background-position:center"></div>';
+  } else {
+    hgt = maxH; w = hgt * 9 / 16;
+    if (ed.format === "crop") {
+      var x = ed.auto ? 50 : ed.frame * 100;
+      inner = '<div class="bg" data-th="' + esc(key) + '" style="' + img + ";background-size:auto 100%;background-position:" + x + '% 50%"></div>' +
+        (ed.auto ? '<span class="tag note" style="justify-content:center">' + I.person + "&nbsp;" + t("byPeopleNote") + "</span>" : "");
+    } else {
+      inner = '<div class="bg" data-th="' + esc(key) + '" style="' + img + ';background-size:cover;background-position:center;filter:blur(10px) brightness(.85);transform:scale(1.15)"></div>' +
+        '<div class="bg" data-th="' + esc(key) + '" style="' + img + ';top:28.6%;bottom:auto;height:42.8%;background-size:135% auto;background-position:center"></div>';
+    }
+  }
+  return '<div class="pv" style="width:' + w.toFixed(0) + "px;height:" + hgt.toFixed(0) + 'px">' + inner + plateHtml(ed.text, ed.style, w, hgt, sample) + "</div>";
+}
+function trimRow(label, val, which) {
+  return '<div class="trim"><span class="t"><span class="lbl">' + label + "</span><b>" + mmss(val) + "</b></span>" +
+    '<button class="ghost" data-act="trim" data-w="' + which + '" data-d="-1">' + t("earlier") + "</button>" +
+    '<button class="ghost" data-act="trim" data-w="' + which + '" data-d="1">' + t("later") + "</button></div>";
+}
+function viewEditor() {
+  var c = clipById(S.edit);
+  if (!c) { S.edit = null; return viewClips(); }
+  needThumb(c);
+  var ed = S.ed, w0 = c.win[0], span = Math.max(1, c.win[1] - c.win[0]);
+  var pct = function (v) { return ((v - w0) / span * 100).toFixed(2); };
+  var busy = buildJob(c.id);
+  var h = '<div class="row"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
+    '<span class="col"><span class="name" style="font-size:20px">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
+  h += '<div class="stage" id="pv">' + previewInner(c, ed, 330) + "</div>";
+  if (!c.vod) {
+    return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
+  }
+  // обрезка
+  h += '<section class="card pad"><div class="row" style="justify-content:space-between"><h2>' + t("trimT") + '</h2><span class="lbl" style="font-variant-numeric:tabular-nums">' +
+    mmss(ed.end - ed.start) + " · " + Math.round(ed.end - ed.start) + " " + t("sec") + "</span></div>" +
+    '<div class="tl"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
+    '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span></div>' +
+    '<div class="tlx"><span>0:00</span><span>' + t("moment") + " " + mmss(c.sel[0] - w0) + "–" + mmss(c.sel[1] - w0) + "</span><span>" + mmss(span) + "</span></div>" +
+    trimRow(t("start"), ed.start - w0, "start") + trimRow(t("end"), ed.end - w0, "end") +
+    (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="btn ghost" style="height:38px;font-size:13px" data-act="trim-reset">' + t("reset") + "</button>" : "") +
+    "</section>";
+  // формат и рамка
+  h += '<section class="card pad"><h2>' + t("format") + '</h2><div class="seg two">' + [["wide", "16:9", t("fWideS")], ["crop", "9:16", t("fCropS")], ["blur", "9:16", t("fBlurS")]].map(function (f) {
+    return '<button class="' + (ed.format === f[0] ? "on" : "") + '" data-act="fmt" data-v="' + f[0] + '">' + f[1] + "<small>" + f[2] + "</small></button>";
+  }).join("") + "</div>";
+  if (ed.format === "crop") {
+    h += '<div class="row" style="justify-content:space-between"><span class="lbl">' + t("frame") + "</span>" +
+      '<button class="chip' + (ed.auto ? " on" : "") + '" style="height:34px;display:flex;align-items:center;gap:6px" data-act="auto-frame">' + I.person + t("byPeople") + "</button></div>" +
+      '<input id="frame" type="range" min="0" max="100" step="1" value="' + Math.round(ed.frame * 100) + '" style="--p:' + Math.round(ed.frame * 100) + '%"' + (ed.auto ? " disabled" : "") + ">" +
+      '<div class="tlx"><span>← ' + t("left") + "</span><span>" + t("right") + " →</span></div>";
+  }
+  h += "</section>";
+  // текст
+  h += '<section class="card pad"><h2>' + t("text") + '</h2><div class="txt"><input id="ptext" maxlength="70" value="' + esc(ed.text) + '" placeholder="' + esc(t("textPh")) + '" enterkeyhint="done">' +
+    '<span id="pcount" class="lbl" style="font-variant-numeric:tabular-nums">' + ed.text.length + "/70</span></div>" +
+    '<div class="grid2">' + (c.quote ? '<button class="btn ghost" data-act="quote">' + I.quote + t("quote") + "</button>" : "<span></span>") +
+    '<button class="btn ghost" data-act="style">' + I.brush + t("style") + "</button></div></section>";
+  h += '<button class="btn ' + (busy ? "ok" : "pri") + '" style="height:54px;border-radius:16px;font-size:16px" data-act="build"' + (busy ? " disabled" : "") + ">" +
+    I.wand + (busy ? t("building") : c.built ? t("buildAgain") : t("build")) + "</button>";
+  return h + removeClipBtn();
+}
+function removeClipBtn() {
+  return '<button class="btn" style="height:44px;border-radius:14px;border:1px solid rgba(255,77,94,.22);background:none;color:#ff8a96;font-size:14px" data-act="clip-remove">' +
+    (S.confirmClipDel ? t("removeClipAgain") : t("removeClip")) + "</button>";
+}
+function refreshPreview() {
+  var c = clipById(S.edit), box = document.getElementById("pv"), sp = document.getElementById("spv");
+  if (c && box) box.innerHTML = previewInner(c, S.ed, 330);
+  if (c && sp) sp.innerHTML = previewInner(c, S.ed, 200, true);
+}
+
+// ---------------------------------------------------------------------------
+// Сейчас
+
 function stepsHtml(j) {
-  var steps = j.steps && j.steps.length ? j.steps : [{ name: "Ждёт свободную машину GitHub", detail: "обычно до минуты", state: "active" }];
+  var steps = j.steps && j.steps.length ? j.steps : [{ name: t("waitMachine"), detail: t("waitDetail"), state: "active" }];
   return steps.map(function (s) {
     return '<div class="step"><span class="dot ' + s.state + '">' + (s.state === "done" ? I.check : "") + "</span>" +
       '<span class="col" style="gap:3px"><span style="font-size:15px;font-weight:500;color:' + (s.state === "wait" ? "var(--mute)" : "var(--ink)") + '">' + esc(s.name) + "</span>" +
@@ -316,30 +747,30 @@ function stepsHtml(j) {
   }).join("");
 }
 function jobKind(j) {
-  var w = j.mode === "top" ? "Топ-" + j.n + " клипов зрителей" :
-    j.raw ? j.n + " сырых фрагментов" : "Нарезка" + (j.n ? " · " + j.n + " " + word(j.n) : "");
-  return w + " · " + ({ auto: "автозапуск", app: "из приложения", bot: "командой" }[j.trigger] || "");
+  var w = j.mode === "top" ? t("kindTop", j.n) : j.mode === "build" ? t("kindBuild", j.format || "crop") :
+    j.raw ? t("kindRaw", j.n) : t("kindCut", j.n);
+  return w + " · " + (t("trig")[j.trigger] || "");
 }
 function viewNow() {
   var act = activeJobs();
-  var h = '<div><h1>Сейчас</h1><p class="sub">Следующая проверка стримов в ' + nextCheck() + "</p></div>" +
-    '<div class="stats">' + [[S.stats.runs || 0, "запусков сегодня"], [S.stats.clips || 0, "клипов сегодня"], [act.length, "в работе"]].map(function (x) {
+  var h = pageHead(t("nowTitle"), t("nextCheck") + nextCheck()) +
+    '<div class="stats">' + [[S.stats.runs || 0, t("runsToday")], [S.stats.clips || 0, t("clipsToday")], [act.length, t("inWork")]].map(function (x) {
       return '<div class="card stat"><b>' + x[0] + "</b><span>" + x[1] + "</span></div>";
     }).join("") + "</div>";
-  if (!act.length) h += '<div class="card empty">Сейчас ничего не обрабатывается.<br>Нажмите «Нарезать» или «Топ» у стримера.</div>';
+  if (!act.length) h += '<div class="card empty">' + t("idle") + "<br>" + t("idle2") + "</div>";
   act.forEach(function (j) {
     h += '<section class="hero"><div class="row">' + av(j.avatar, j.display, 42, "rgba(169,116,255,.55)") + "</span>" +
-      '<span class="col"><span class="name">' + esc(j.display) + '</span><span class="meta" style="color:var(--soft)">' + esc(jobKind(j)) + " · идёт " + ago(j.created) + "</span></span></div>" +
+      '<span class="col"><span class="name">' + esc(j.display) + '</span><span class="meta" style="color:var(--soft)">' + esc(jobKind(j)) + t("goingFor") + ago(j.created) + "</span></span></div>" +
       "<div>" + stepsHtml(j) + "</div></section>";
   });
   var done = S.jobs.filter(function (j) { return act.indexOf(j) < 0; });
   if (done.length) {
-    h += '<section style="display:flex;flex-direction:column;gap:8px"><h2>Недавние</h2><div class="card list">';
+    h += '<section style="display:flex;flex-direction:column;gap:8px"><h2>' + t("recent") + '</h2><div class="card list">';
     done.forEach(function (j) {
       var res, col;
-      if (j.status === "done") { res = (j.sent || 0) + " из " + (j.total || 0); col = j.sent && j.sent === j.total ? "#5fd6a0" : "#ffb35c"; }
-      else if (j.status === "error") { res = "Ошибка"; col = "#ff8a96"; }
-      else { res = "Не ответил"; col = "#ff8a96"; }
+      if (j.status === "done") { res = (j.sent || 0) + t("of") + (j.total || 0); col = j.sent && j.sent === j.total ? "#5fd6a0" : "#ffb35c"; }
+      else if (j.status === "error") { res = t("error"); col = "#ff8a96"; }
+      else { res = t("noAnswer"); col = "#ff8a96"; }
       var tag = j.log_url ? "a" : "div";
       h += "<" + tag + ' class="item"' + (j.log_url ? ' href="' + esc(j.log_url) + '" data-act="link"' : "") + ' style="color:var(--ink)">' + av(j.avatar, j.display, 34) + "</span>" +
         '<span class="col"><span style="font-size:15px;font-weight:500">' + esc(j.display) + '</span><span class="meta">' + esc(jobKind(j)) + " · " + hhmm(j.created) + "</span></span>" +
@@ -352,69 +783,130 @@ function viewNow() {
 
 function viewTabs() {
   var n = activeJobs().length;
-  return '<nav class="tabs"><button class="tab' + (S.tab === "list" ? " on" : "") + '" data-act="tab" data-v="list">' + I.people + "Стримеры</button>" +
-    '<button class="tab' + (S.tab === "now" ? " on" : "") + '" data-act="tab" data-v="now">' + I.clock + "Сейчас" + (n ? '<span class="badge">' + n + "</span>" : "") + "</button></nav>";
+  var tab = function (id, icon, label, extra) {
+    return '<button class="tab' + (S.tab === id ? " on" : "") + '" data-act="tab" data-v="' + id + '">' + icon + label + (extra || "") + "</button>";
+  };
+  return '<nav class="tabs">' + tab("list", I.people, t("tabStreamers")) + tab("clips", I.film, t("tabClips")) +
+    tab("now", I.clock, t("tabNow"), n ? '<span class="badge">' + n + "</span>" : "") + "</nav>";
 }
 
+// ---------------------------------------------------------------------------
+// Шторки: нарезка, топ, стиль плашки
+
+function sheetClose() {
+  return '<button class="sq" style="border:0;border-radius:50%;background:rgba(255,255,255,.06);color:var(--soft)" aria-label="' + t("close") + '" data-act="close">' + I.x + "</button>";
+}
 function sheetHead(s, title, text) {
   return '<span style="align-self:center;width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.2)"></span>' +
     '<div class="row">' + av(s.avatar, s.display, 44, "rgba(169,116,255,.55)") + "</span>" +
-    '<span class="col"><span style="font-size:18px;font-weight:700">' + title + '</span><span class="meta" style="color:var(--soft)">' + esc(s.display) + " · последний стрим</span></span>" +
-    '<button class="sq" style="border:0;border-radius:50%;background:rgba(255,255,255,.06);color:var(--soft)" aria-label="Закрыть" data-act="close">' + I.x + "</button></div>" +
+    '<span class="col"><span style="font-size:18px;font-weight:700">' + title + '</span><span class="meta" style="color:var(--soft)">' + esc(s.display) + t("lastStream") + "</span></span>" +
+    sheetClose() + "</div>" +
     '<p style="margin:0;font-size:14px;line-height:1.5;color:var(--soft)">' + text + "</p>";
 }
 function cutLabel() {
   var n = Number(S.runN);
-  return n >= 1 && n <= MAX_CUT && n === Math.round(n) ? "Нарезать " + n + " " + word(n) : "Введите число от 1 до " + MAX_CUT;
+  return n >= 1 && n <= MAX_CUT && n === Math.round(n) ? t("cutN", n) : t("enterNum");
+}
+function styleSheet() {
+  var c = clipById(S.edit), st = S.ed.style;
+  var opt = function (label, inner) { return '<div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">' + label + "</span>" + inner + "</div>"; };
+  var seg = function (field, items, cls) {
+    return '<div class="seg ' + (cls || "") + '">' + items.map(function (it) {
+      return '<button class="' + (String(st[field]) === String(it[0]) ? "on" : "") + '" data-act="st" data-f="' + field + '" data-v="' + it[0] + '"' + (it[2] ? ' style="' + it[2] + '"' : "") + ">" + it[1] + "</button>";
+    }).join("") + "</div>";
+  };
+  var sw = function (field, names, withNone) {
+    return '<div class="sws">' + names.map(function (n) {
+      return '<button class="sw' + (st[field] === n ? " on" : "") + '" aria-label="' + n + '" data-act="st" data-f="' + field + '" data-v="' + n + '" style="background:rgb(' + PLATE[n] + ')"></button>';
+    }).join("") + (withNone ? '<button class="sw' + (st[field] === "none" ? " on" : "") + '" aria-label="' + t("none") + '" data-act="st" data-f="' + field + '" data-v="none" style="background:rgba(255,255,255,.04)">' + I.none + "</button>" : "") + "</div>";
+  };
+  var presets = '<div class="chips">' + PRESETS.map(function (p, i) {
+    var s = Object.assign({}, st, p[1]);
+    var on = ["bg", "color", "weight", "outline"].every(function (k) { return st[k] === s[k]; }) && (s.bg === "none" || st.opacity === s.opacity);
+    var bg = s.bg === "none" ? "transparent" : "rgba(" + PLATE[s.bg] + "," + s.opacity / 100 + ")";
+    return '<button class="pre' + (on ? " on" : "") + '" style="flex:none;padding:0 12px" data-act="preset" data-v="' + i + '"><span style="font-family:Montserrat,sans-serif;font-size:13px;font-weight:' + s.weight +
+      ";padding:4px 8px;border-radius:6px;background:" + bg + ";color:rgb(" + PLATE[s.color] + ");text-shadow:" + strokeShadow([0, .8, 1.5][s.outline], contrastRgb(s.color)) + ';white-space:nowrap">' + t(p[0]) + "</span></button>";
+  }).join("") + "</div>";
+  return '<div class="sheet" role="dialog" aria-label="' + t("styleTitle") + '">' +
+    '<div class="row"><span class="col"><span style="font-size:18px;font-weight:700">' + t("styleTitle") + "</span></span>" + sheetClose() + "</div>" +
+    '<div id="spv" style="display:flex;justify-content:center">' + previewInner(c, S.ed, 200, true) + "</div>" +
+    opt(t("presets"), presets) +
+    opt(t("plate"), sw("bg", ["white", "black", "purple", "yellow", "red"], true)) +
+    opt(t("opacity") + ' · <b id="opv">' + st.opacity + "%</b>", '<input id="opacity" type="range" min="10" max="100" step="5" value="' + st.opacity + '" style="--p:' + ((st.opacity - 10) / 90 * 100).toFixed(0) + '%"' + (st.bg === "none" ? " disabled" : "") + ">") +
+    opt(t("textColor"), sw("color", ["white", "black", "yellow", "purple", "red"])) +
+    opt(t("weight"), seg("weight", [[500, '<span style="font:500 17px Montserrat,sans-serif">Aa</span><small>' + t("wN") + "</small>"],
+      [800, '<span style="font:800 17px Montserrat,sans-serif">Aa</span><small>' + t("wB") + "</small>"],
+      [900, '<span style="font:900 17px Montserrat,sans-serif">Aa</span><small>' + t("wX") + "</small>"]], "two")) +
+    opt(t("outline"), seg("outline", [[0, t("o0")], [1, t("o1")], [2, t("o2")]])) +
+    opt(t("position"), seg("pos", [["top", t("pTop")], ["middle", t("pMid")], ["bottom", t("pBot")]])) +
+    '<button class="btn pri" style="height:50px;border-radius:16px" data-act="close">' + t("done") + "</button></div>";
 }
 function viewSheet() {
   if (!S.sheet) return "";
-  var s = byLogin(S.sheet);
-  if (!s) return "";
   var anim = S.sheetAnim ? " anim" : "";
   S.sheetAnim = false;
-  var h = '<div class="shade' + anim + '"><button style="flex:1;background:none;border:0" aria-label="Закрыть" data-act="close"></button>';
+  var h = '<div class="shade' + anim + '"><button style="flex:1;min-height:40px;background:none;border:0" aria-label="' + t("close") + '" data-act="close"></button>';
+  if (S.sheetKind === "style") return S.ed && clipById(S.edit) ? h + styleSheet() + "</div>" : "";
+  var s = byLogin(S.sheet);
+  if (!s) return "";
   if (S.sheetKind === "run") {
-    return h + '<div class="sheet" role="dialog" aria-label="Нарезка">' +
-      sheetHead(s, "Нарезка", "Ищу лучшие моменты в записи по чату, громкости и речи — клипы зрителей не учитываю. К каждому моменту — вертикальный клип и сырой фрагмент.") +
-      '<label for="cutn" style="font-size:13px;color:var(--mute);margin-bottom:-8px">Сколько клипов нужно — от 1 до ' + MAX_CUT + "</label>" +
-      '<div class="row" style="gap:8px"><button class="sq ghost" style="width:56px;height:56px;border-radius:16px" aria-label="Меньше" data-act="cut-step" data-d="-1">' + I.minus + "</button>" +
+    return h + '<div class="sheet" role="dialog" aria-label="' + t("cutTitle") + '">' +
+      sheetHead(s, t("cutTitle"), t("cutText")) +
+      '<label for="cutn" style="font-size:13px;color:var(--mute);margin-bottom:-8px">' + t("howMany") + "</label>" +
+      '<div class="row" style="gap:8px"><button class="sq ghost" style="width:56px;height:56px;border-radius:16px" aria-label="' + t("less") + '" data-act="cut-step" data-d="-1">' + I.minus + "</button>" +
       '<input id="cutn" type="number" inputmode="numeric" pattern="[0-9]*" min="1" max="' + MAX_CUT + '" value="' + esc(S.runN) + '" style="flex:1;height:56px;border-radius:16px;border:1px solid rgba(169,116,255,.55);background:rgba(138,75,255,.1);color:var(--ink);font:inherit;font-size:26px;font-weight:700;text-align:center;outline:none;font-variant-numeric:tabular-nums;box-shadow:0 0 20px rgba(138,75,255,.2)">' +
-      '<button class="sq ghost" style="width:56px;height:56px;border-radius:16px" aria-label="Больше" data-act="cut-step" data-d="1">' + I.plus + "</button></div>" +
+      '<button class="sq ghost" style="width:56px;height:56px;border-radius:16px" aria-label="' + t("more") + '" data-act="cut-step" data-d="1">' + I.plus + "</button></div>" +
       '<button id="cutgo" class="btn pri" style="height:52px;border-radius:16px;font-size:16px" data-act="cut-go">' + I.play + cutLabel() + "</button></div></div>";
   }
-  return h + '<div class="sheet" role="dialog" aria-label="Топ клипов от зрителей">' +
-    sheetHead(s, "Топ клипов от зрителей", "Самые просматриваемые клипы, которые зрители сделали на стриме. Режу их из записи: горизонтально 16:9 и без титров.") +
-    '<div class="nums" role="radiogroup" aria-label="Сколько клипов">' + [3, 5, 7, 10].map(function (n) {
-      return '<button class="num' + (S.topN === n ? " on" : "") + '" role="radio" aria-checked="' + (S.topN === n) + '" data-act="n" data-v="' + n + '"><b>' + n + "</b><span>" + word(n) + "</span></button>";
+  return h + '<div class="sheet" role="dialog" aria-label="' + t("topTitle") + '">' +
+    sheetHead(s, t("topTitle"), t("topText")) +
+    '<div class="nums" role="radiogroup">' + [3, 5, 7, 10].map(function (n) {
+      return '<button class="num' + (S.topN === n ? " on" : "") + '" role="radio" aria-checked="' + (S.topN === n) + '" data-act="n" data-v="' + n + '"><b>' + n + "</b><span>" + W(n) + "</span></button>";
     }).join("") + "</div>" +
-    '<button class="btn pri" style="height:52px;border-radius:16px;font-size:16px" data-act="top-go">' + I.rank + "Прислать топ-" + S.topN + " " + word(S.topN) + "</button></div></div>";
+    '<button class="btn pri" style="height:52px;border-radius:16px;font-size:16px" data-act="top-go">' + I.rank + t("sendTop", S.topN) + "</button></div></div>";
 }
+
+// ---------------------------------------------------------------------------
+// Отрисовка и данные
 
 function render() {
   var y = window.scrollY;
-  var body = S.tab === "now" ? viewNow() : S.open ? viewStreamer() : viewList();
+  var body = S.tab === "now" ? viewNow() : S.tab === "clips" ? (S.edit ? viewEditor() : viewClips()) : S.open ? viewStreamer() : viewList();
   root.innerHTML = '<main class="page">' + body + "</main>" + viewTabs();
   layer.innerHTML = viewSheet();
   if (S.tab === "list" && !S.open) viewResults();
   window.scrollTo(0, y);
+  document.documentElement.lang = LANG;
   if (tg && tg.BackButton) {
-    if (S.open && S.tab === "list") tg.BackButton.show(); else tg.BackButton.hide();
+    if ((S.open && S.tab === "list") || (S.edit && S.tab === "clips")) tg.BackButton.show(); else tg.BackButton.hide();
   }
+}
+function typing() {
+  var a = document.activeElement;
+  return a && (a.id === "q" || a.id === "ptext" || a.id === "cutn");
 }
 
 function load() {
   return api("state").then(function (d) {
     S.streamers = d.streamers; S.jobs = d.jobs; S.stats = d.stats; S.loading = false; S.error = "";
+    if (d.lang && d.lang !== LANG) { LANG = d.lang; try { localStorage.setItem("uiLang", LANG); } catch (e) {} }
     render();
   }).catch(function (e) { S.loading = false; S.error = e.message; render(); });
 }
+function loadClips() {
+  return api("clips").then(function (d) {
+    S.clips = d.clips;
+    if (!typing()) render();
+  }).catch(function (e) { if (!S.clips) { S.clips = []; render(); } fail(e); });
+}
 function poll() {
   api("jobs").then(function (d) {
-    var before = activeJobs().length;
+    var before = activeJobs().map(function (j) { return j.id; });
     S.jobs = d.jobs; S.stats = d.stats;
-    if (!document.getElementById("q") || document.activeElement !== document.getElementById("q")) render();
-    if (before && !activeJobs().length) haptic("ok");
+    var now = activeJobs().map(function (j) { return j.id; });
+    var finished = before.some(function (id) { return now.indexOf(id) < 0; });
+    if (finished) { haptic("ok"); if (S.clips) loadClips(); }
+    if (!typing() && !S.sheet) render();
   }).catch(function () {});
 }
 var pollTimer;
@@ -442,7 +934,11 @@ function openStreamer(login) {
       .catch(function () { S.history[login] = []; render(); });
   }
 }
-function back() { S.open = null; render(); }
+function back() {
+  if (S.sheet) { S.sheet = null; render(); return; }
+  if (S.tab === "clips" && S.edit) { saveEd(); S.edit = null; render(); return; }
+  S.open = null; render();
+}
 function startRun(login, mode, n) {
   var key = login + mode;
   if (S.pending[key]) return;
@@ -451,14 +947,43 @@ function startRun(login, mode, n) {
   api("run", { login: login, mode: mode, n: n }).then(function (d) {
     S.jobs = [d.job].concat(S.jobs);
     S.stats.runs = (S.stats.runs || 0) + 1;
-    toast(mode === "top" ? "Запустил топ-" + n + ". Клипы придут в чат с ботом" : "Запустил нарезку " + n + " " + word(n) + ". Придут в чат с ботом");
+    toast(mode === "top" ? t("startedTop", n) : t("startedCut", n));
     render(); schedule();
   }).catch(fail).then(function () { delete S.pending[key]; });
 }
+function startBuild() {
+  var c = clipById(S.edit), ed = S.ed;
+  if (!c || S.pending.build) return;
+  S.pending.build = 1;
+  saveEd();
+  haptic();
+  api("build", { id: c.id, start: ed.start, end: ed.end, format: ed.format, frame: ed.format === "crop" && ed.auto ? "auto" : ed.frame,
+    text: ed.text, style: ed.style }).then(function (d) {
+    S.jobs = [d.job].concat(S.jobs);
+    toast(t("buildStarted"));
+    render(); schedule();
+  }).catch(fail).then(function () { delete S.pending.build; });
+}
+
+// ---------------------------------------------------------------------------
+// События
 
 var searchTimer, searchSeq = 0;
 root.addEventListener("input", function (e) {
-  if (e.target.id !== "q") return;
+  var id = e.target.id;
+  if (id === "ptext" && S.ed) {
+    S.ed.text = e.target.value.slice(0, 70);
+    document.getElementById("pcount").textContent = S.ed.text.length + "/70";
+    refreshPreview(); saveEd();
+    return;
+  }
+  if (id === "frame" && S.ed) {
+    S.ed.frame = Number(e.target.value) / 100;
+    e.target.style.setProperty("--p", e.target.value + "%");
+    refreshPreview(); saveEd();
+    return;
+  }
+  if (id !== "q") return;
   S.q = e.target.value;
   clearTimeout(searchTimer);
   var q = S.q.trim();
@@ -471,6 +996,13 @@ root.addEventListener("input", function (e) {
   }, 350);
 });
 layer.addEventListener("input", function (e) {
+  if (e.target.id === "opacity" && S.ed) {
+    S.ed.style.opacity = Number(e.target.value);
+    e.target.style.setProperty("--p", ((S.ed.style.opacity - 10) / 90 * 100).toFixed(0) + "%");
+    document.getElementById("opv").textContent = S.ed.style.opacity + "%";
+    refreshPreview(); saveEd();
+    return;
+  }
   if (e.target.id !== "cutn") return;
   S.runN = e.target.value.replace(/[^0-9]/g, "").slice(0, 2);
   if (e.target.value !== S.runN) e.target.value = S.runN;
@@ -480,7 +1012,7 @@ layer.addEventListener("keydown", function (e) {
   if (e.target.id === "cutn" && e.key === "Enter") { e.preventDefault(); document.getElementById("cutgo").click(); }
 });
 root.addEventListener("keydown", function (e) {
-  if (e.target.id === "q" && e.key === "Enter") e.target.blur();
+  if ((e.target.id === "q" || e.target.id === "ptext") && e.key === "Enter") e.target.blur();
 });
 
 function onClick(e) {
@@ -492,7 +1024,23 @@ function onClick(e) {
     if (tg && tg.openLink) tg.openLink(el.getAttribute("href")); else window.open(el.getAttribute("href"));
     return;
   }
-  if (act === "tab") { if (el.dataset.v === "list" && S.tab === "list") S.open = null; S.tab = el.dataset.v; if (S.tab === "now") poll(); render(); window.scrollTo(0, 0); schedule(); haptic(); return; }
+  if (act === "lang") {
+    var next = el.dataset.v;
+    if (next === LANG) return;
+    LANG = next;
+    try { localStorage.setItem("uiLang", LANG); } catch (e2) {}
+    haptic(); render();
+    api("lang", { lang: LANG }).catch(fail);
+    return;
+  }
+  if (act === "tab") {
+    var v = el.dataset.v;
+    if (v === S.tab) { if (v === "list") S.open = null; if (v === "clips") { saveEd(); S.edit = null; } }
+    S.tab = v;
+    if (v === "now") poll();
+    if (v === "clips") loadClips();
+    render(); window.scrollTo(0, 0); schedule(); haptic(); return;
+  }
   if (act === "open") { haptic(); openStreamer(login); return; }
   if (act === "auto" && s) {
     s.enabled = !s.enabled; haptic(); render();
@@ -510,7 +1058,7 @@ function onClick(e) {
   }
   if (act === "cut-go") {
     var k = Number(S.runN);
-    if (!(k >= 1 && k <= MAX_CUT && k === Math.round(k))) { toast("Число клипов — от 1 до " + MAX_CUT, true); return; }
+    if (!(k >= 1 && k <= MAX_CUT && k === Math.round(k))) { toast(t("numRange"), true); return; }
     try { localStorage.setItem("cutN", String(k)); } catch (e2) {}
     var l2 = S.sheet; S.sheet = null; render(); startRun(l2, "run", k); return;
   }
@@ -522,17 +1070,55 @@ function onClick(e) {
     if (r && r.added) { openStreamer(login); return; }
     haptic();
     api("add", { login: login }).then(function () {
-      S.q = ""; S.results = []; toast("Добавил. Авто-нарезка включена");
+      S.q = ""; S.results = []; toast(t("addedOk"));
       return load();
     }).catch(fail);
     return;
   }
+  // клипы и редактор
+  if (act === "cf") { S.clipFilter = el.dataset.v; haptic(); render(); return; }
+  if (act === "edit") { haptic(); openEditor(el.dataset.id); return; }
+  if (act === "back") { back(); return; }
+  var c = clipById(S.edit), ed = S.ed;
+  if (c && ed) {
+    if (act === "trim") {
+      var d = Number(el.dataset.d);
+      if (el.dataset.w === "start") ed.start = Math.max(c.win[0], Math.min(ed.end - 3, ed.start + d));
+      else ed.end = Math.min(c.win[1], Math.max(ed.start + 3, ed.end + d));
+      ed.start = Math.round(ed.start * 100) / 100; ed.end = Math.round(ed.end * 100) / 100;
+      haptic(); saveEd(); render(); return;
+    }
+    if (act === "trim-reset") { ed.start = c.sel[0]; ed.end = c.sel[1]; haptic(); saveEd(); render(); return; }
+    if (act === "fmt") { ed.format = el.dataset.v; haptic(); saveEd(); render(); return; }
+    if (act === "auto-frame") { ed.auto = !ed.auto; haptic(); saveEd(); render(); return; }
+    if (act === "quote") { ed.text = c.quote.slice(0, 70); haptic(); saveEd(); render(); return; }
+    if (act === "style") { S.sheet = "style"; S.sheetKind = "style"; S.sheetAnim = true; haptic(); render(); return; }
+    if (act === "st") {
+      var f = el.dataset.f, val = el.dataset.v;
+      ed.style[f] = f === "weight" || f === "outline" ? Number(val) : val;
+      haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
+    }
+    if (act === "preset") {
+      Object.assign(ed.style, PRESETS[Number(el.dataset.v)][1]);
+      haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
+    }
+    if (act === "build") { startBuild(); return; }
+    if (act === "clip-remove") {
+      if (!S.confirmClipDel) { S.confirmClipDel = true; haptic(); render(); return; }
+      var id = c.id;
+      api("clip-remove", { id: id }).then(function () {
+        S.clips = S.clips.filter(function (x) { return x.id !== id; });
+        try { localStorage.removeItem("ed:" + id); } catch (e3) {}
+        S.edit = null; toast(t("clipRemoved")); render();
+      }).catch(fail);
+      return;
+    }
+  }
   var cur = byLogin(S.open);
   if (act === "step" && cur) {
-    var f = el.dataset.f, d = Number(el.dataset.d), c = cur.settings;
-    if (f === "min_len") c.min_len = Math.max(5, Math.min(c.max_len - 5, c.min_len + d));
-    if (f === "max_len") c.max_len = Math.max(c.min_len + 5, Math.min(180, c.max_len + d));
-    if (f === "max_clips") c.max_clips = Math.max(1, Math.min(20, c.max_clips + d));
+    var fl = el.dataset.f, dd = Number(el.dataset.d), cs = cur.settings;
+    if (fl === "min_len") cs.min_len = Math.max(5, Math.min(cs.max_len - 5, cs.min_len + dd));
+    if (fl === "max_len") cs.max_len = Math.max(cs.min_len + 5, Math.min(180, cs.max_len + dd));
     haptic(); render(); saveSettings(cur); return;
   }
   if (act === "set" && cur) { cur.settings[el.dataset.f] = el.dataset.v; haptic(); render(); saveSettings(cur); return; }
@@ -540,7 +1126,7 @@ function onClick(e) {
     if (!S.confirmDel) { S.confirmDel = true; haptic(); render(); return; }
     api("remove", { login: cur.login }).then(function () {
       S.streamers = S.streamers.filter(function (x) { return x.login !== cur.login; });
-      S.open = null; toast("Удалил " + cur.display); render();
+      S.open = null; toast(t("removed", cur.display)); render();
     }).catch(fail);
   }
 }
@@ -555,8 +1141,14 @@ if (tg) {
   try { if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) {}
   if (tg.BackButton) tg.BackButton.onClick(back);
 }
+// шрифт плашки нужен для точного переноса строк в превью
+try {
+  if (document.fonts) {
+    Promise.all([500, 800, 900].map(function (w) { return document.fonts.load(w + " 20px Montserrat"); })).then(function () { refreshPreview(); });
+  }
+} catch (e) {}
 if (!INIT) {
-  root.innerHTML = '<main class="page"><h1>Нарезчик</h1><div class="card empty">Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.</div></main>';
+  root.innerHTML = '<main class="page"><h1>Clipper</h1><div class="card empty">' + t("openInTg") + "</div></main>";
 } else {
   render();
   load().then(schedule);

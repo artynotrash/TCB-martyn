@@ -85,15 +85,16 @@ class Candidate:
     signals: dict               # kind -> лучший Event этого сигнала
     clip: dict | None = None    # лучший клип зрителей, если есть
 
-    def describe(self) -> str:
+    def describe(self, lang: str = "ru") -> str:
+        en = lang == "en"
         parts = []
         if (e := self.signals.get("viewer_clip")):
-            parts.append(f"клип зрителей {e.info.get('views', 0):,} 👁".replace(",", " "))
+            parts.append(f"{'viewer clip' if en else 'клип зрителей'} {e.info.get('views', 0):,} 👁".replace(",", " "))
         if (e := self.signals.get("chat_spike")):
             emotes = ", ".join(f"{k}×{v}" for k, v in e.info.get("emotes", [])[:2])
-            parts.append(f"чат ×{e.info['ratio']:.1f}" + (f" ({emotes})" if emotes else ""))
+            parts.append(f"{'chat' if en else 'чат'} ×{e.info['ratio']:.1f}" + (f" ({emotes})" if emotes else ""))
         if (e := self.signals.get("loudness")):
-            parts.append(f"громкость +{e.info['db']:.0f} дБ")
+            parts.append(f"{'loudness' if en else 'громкость'} +{e.info['db']:.0f} {'dB' if en else 'дБ'}")
         return " · ".join(parts)
 
 

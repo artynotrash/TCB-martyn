@@ -2,8 +2,9 @@
 
 Вертикальный 1080×1920 (crop / blur) или горизонтальный как в стриме (original, для /topN).
 
-Этап 1: рамка 9:16 стоит по центру (crop) или широкий кадр с размытыми полосами (blur).
-Слежение за людьми (MediaPipe) и плашка с заголовком — этапы 2 и 3.
+Рамка 9:16 (crop) стоит там, где её поставили в редакторе (frame_x), или едет за людьми
+(crop_plan, MediaPipe); blur — широкий кадр с размытыми полосами. Плашка с текстом —
+прозрачная PNG поверх кадра (overlay, см. plate.py).
 """
 from __future__ import annotations
 
@@ -37,8 +38,18 @@ def crop_window(src_w: int, src_h: int, center_x: float | None = None) -> tuple[
     return w, src_h, x
 
 
+def output_size(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920) -> tuple[int, int]:
+    """Размер готового кадра: вертикальный out_w×out_h или горизонтальный как в стриме (≤1920×1080)."""
+    if layout != "original":
+        return out_w, out_h
+    k = min(1.0, 1920 / max(src_w, 1), 1080 / max(src_h, 1))
+    return int(src_w * k) // 2 * 2, int(src_h * k) // 2 * 2
+
+
 def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: int = 1920,
-                 blur_zoom: float = 1.35, crop_plan=None, sendcmd_file: str | None = None) -> str:
+                 blur_zoom: float = 1.35, crop_plan=None, sendcmd_file: str | None = None,
+                 frame_x: float | None = None) -> str:
+    """frame_x — где стоит рамка 9:16: 0 = у левого края, 0.5 = по центру, 1 = у правого."""
     if layout == "original":
         # Горизонтальный кадр как в стриме, без обрезки (команда /topN): не больше 1920×1080.
         return ("[0:v]scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:flags=lanczos,"
@@ -53,6 +64,8 @@ def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: 
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]"
         )
     w, h, x = crop_window(src_w, src_h)
+    if frame_x is not None:
+        x = int(round(max(0.0, min(1.0, float(frame_x))) * (src_w - w) / 2) * 2)
     tail = f"scale={out_w}:{out_h}:flags=lanczos,setsar=1,format=yuv420p[v]"
     if crop_plan is not None and crop_plan.keyframes:
         x0 = int(round(crop_plan.keyframes[0][1] / 2) * 2)
@@ -71,9 +84,11 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
 
 
 def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict,
-                    crop_plan=None, info: dict | None = None) -> Path:
+                    crop_plan=None, info: dict | None = None, frame_x: float | None = None,
+                    overlay: Path | None = None) -> Path:
     """Рендер отрезка [start, start+duration] исходника. crop_plan (framing.CropPlan) —
-    куда ставить рамку 9:16 в режиме crop; без него рамка по центру."""
+    куда ставить рамку 9:16 в режиме crop; без него — frame_x или по центру.
+    overlay — PNG размером с готовый кадр (плашка с текстом), кладётся поверх."""
     info = info or probe(src)
     out_w, out_h = cfg.get("width", 1080), cfg.get("height", 1920)
     max_mb = cfg.get("max_file_mb", 48)
@@ -85,13 +100,21 @@ def render_vertical(src: Path | str, dst: Path, start: float, duration: float, l
         sendcmd_file = str(dst.with_suffix(".cmd"))
         Path(sendcmd_file).write_text(sendcmd_script(crop_plan, duration))
     vf = video_filter(info["width"], info["height"], layout, out_w, out_h, cfg.get("blur_zoom", 1.35),
-                      crop_plan if layout == "crop" else None, sendcmd_file)
+                      crop_plan if layout == "crop" else None, sendcmd_file, frame_x)
+    out_label = "[v]"
+    if overlay:
+        vf += ";[v][1:v]overlay=0:0:format=auto,format=yuv420p[vo]"
+        out_label = "[vo]"
 
     for _ in range(3):
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{duration:.3f}",
-            "-filter_complex", vf, "-map", "[v]",
+            "-ss", f"{start:.3f}", "-i", str(src),
+        ]
+        if overlay:
+            cmd += ["-i", str(overlay)]
+        cmd += [
+            "-t", f"{duration:.3f}", "-filter_complex", vf, "-map", out_label,
         ]
         if info["has_audio"]:
             cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-ac", "2"]
