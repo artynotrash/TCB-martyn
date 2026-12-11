@@ -5,13 +5,16 @@
 - по умолчанию — по центру и стоит на месте;
 - кадры смотрятся раз в 0,5 с; если люди не по центру — рамка один раз сдвигается под них;
 - если люди перемещаются — рамка плавно едет за ними (сглаживание, ограничение скорости);
-- если двое не помещаются — берём главного (самого крупного) и помечаем «проверь кадр».
+- если двое не помещаются — берём главного (самого крупного) и помечаем «проверь кадр»;
+- резкая смена кадра (переключили камеру, сменился ракурс) — рамка в тот же кадр встаёт
+  на новое место, а не едет к нему через весь экран; каждый «план» между склейками считается отдельно.
 
 Мелкие фигуры (камера стримера в углу поверх игры, люди на фоне) не учитываются —
 иначе рамка уезжала бы в угол на игровых стримах.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import urllib.request
 from dataclasses import dataclass, field
@@ -23,6 +26,9 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/object_detector/"
              "efficientdet_lite0/int8/latest/efficientdet_lite0.tflite")
 MODEL_PATH = Path.home() / ".cache" / "clipper" / "efficientdet_lite0.tflite"
 SAMPLE_W = 640
+SCENE_THRESHOLD = 0.32   # насколько сильно меняется картинка, чтобы считать это сменой кадра (0–1)
+MIN_SHOT = 0.4           # склейки чаще этого не считаем (мигание, вспышки)
+JUMP = 0.001             # рамка перескакивает за 1 мс — внутри одного кадра видео
 
 
 @dataclass
@@ -53,16 +59,35 @@ def _detector(score: float):
     return vision.ObjectDetector.create_from_options(opts)
 
 
+def parse_cuts(log: str, min_gap: float = MIN_SHOT) -> list[float]:
+    """Секунды склеек из лога showinfo (pts_time:…), без слишком частых."""
+    cuts: list[float] = []
+    for m in re.finditer(r"pts_time:\s*([0-9.]+)", log):
+        t = float(m.group(1))
+        if t >= min_gap and (not cuts or t - cuts[-1] >= min_gap):
+            cuts.append(round(t, 3))
+    return cuts
+
+
 def sample_people(src: str, start: float, duration: float, src_w: int, src_h: int,
-                  step: float = 0.5, min_score: float = 0.45) -> list[list[tuple[float, float, float]]]:
-    """Кадр каждые step секунд → список людей (x0, x1, высота) в долях кадра."""
+                  step: float = 0.5, min_score: float = 0.45, cuts_out: list | None = None
+                  ) -> list[list[tuple[float, float, float]]]:
+    """Кадр каждые step секунд → список людей (x0, x1, высота) в долях кадра.
+    cuts_out — сюда кладутся секунды резких смен кадра (за тот же проход по видео)."""
     import mediapipe as mp
     h = int(round(SAMPLE_W * src_h / src_w / 2) * 2)
-    raw = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", src, "-t", f"{duration:.3f}",
-         "-vf", f"fps={1 / step},scale={SAMPLE_W}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    proc = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "info", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", src,
+         "-filter_complex",
+         f"[0:v]split=2[a][b];[a]fps={1 / step},scale={SAMPLE_W}:{h}[o];"
+         f"[b]scale=160:90,select='gt(scene,{SCENE_THRESHOLD})',showinfo[s]",
+         "-map", "[o]", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+         "-map", "[s]", "-f", "null", "-"],
         check=True, capture_output=True,
-    ).stdout
+    )
+    raw = proc.stdout
+    if cuts_out is not None:
+        cuts_out.extend(parse_cuts(proc.stderr.decode("utf-8", "replace")))
     frame_bytes = SAMPLE_W * h * 3
     frames = np.frombuffer(raw[: len(raw) // frame_bytes * frame_bytes], np.uint8).reshape(-1, h, SAMPLE_W, 3)
     out = []
@@ -78,8 +103,9 @@ def sample_people(src: str, start: float, duration: float, src_w: int, src_h: in
 
 
 def plan_crop(samples: list[list[tuple[float, float, float]]], src_w: int, src_h: int,
-              cfg: dict | None = None, step: float = 0.5) -> CropPlan:
-    """По найденным людям строит движение рамки (x левого края во времени)."""
+              cfg: dict | None = None, step: float = 0.5, cuts: list[float] | None = None) -> CropPlan:
+    """По найденным людям строит движение рамки (x левого края во времени).
+    cuts — секунды резких смен кадра: там рамка перескакивает сразу, а планы считаются отдельно."""
     cfg = cfg or {}
     cw = min(src_w, int(src_h * 9 / 16) // 2 * 2)
     max_x = src_w - cw
@@ -87,6 +113,24 @@ def plan_crop(samples: list[list[tuple[float, float, float]]], src_w: int, src_h
     plan = CropPlan(width=cw)
     if max_x <= 0 or not samples:
         plan.keyframes = [(0.0, 0.0 if max_x <= 0 else center_x)]
+        return plan
+    cuts = sorted(c for c in (cuts or []) if 0 < c < len(samples) * step)
+    if cuts:
+        bounds = [0.0] + cuts + [float("inf")]
+        keys: list[tuple[float, float]] = []
+        for a, b in zip(bounds, bounds[1:]):
+            # кадры плана: сэмплы после склейки (с запасом в кадр) и до следующей
+            idx = [i for i in range(len(samples)) if a + (0.05 if a else 0) <= i * step < b]
+            sub = plan_crop([samples[i] for i in idx], src_w, src_h, cfg, step) if idx else None
+            part = sub.keyframes if sub else [(0.0, keys[-1][1] if keys else center_x)]
+            plan.check_frame = plan.check_frame or bool(sub and sub.check_frame)
+            t0 = idx[0] * step if idx else a
+            shifted = [(max(a, t0 + t), x) for t, x in part]
+            if keys:
+                keys.append((a - JUMP, keys[-1][1]))   # до склейки — где была
+                shifted[0] = (a, shifted[0][1])       # в момент склейки — сразу на новом месте
+            keys.extend(shifted)
+        plan.keyframes = keys
         return plan
 
     min_h = float(cfg.get("min_person_height", 0.3))

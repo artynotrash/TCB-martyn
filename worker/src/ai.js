@@ -23,6 +23,8 @@ export const AI_SCHEMA = {
     pos: { type: "STRING", enum: ["top", "middle", "bottom"] },
     what: { type: "STRING", description: "what happens, one sentence" },
     why: { type: "STRING", description: "why this cut works, one short sentence" },
+    cut_pauses: { type: "ARRAY", items: { type: "STRING" }, description: "ids of the listed pauses to remove (empty if none)" },
+    pause_note: { type: "STRING", description: "one short sentence: which pauses were kept and why (empty if none)" },
   },
   required: ["start", "end", "titles", "format", "pos", "what", "why"],
 };
@@ -64,6 +66,34 @@ export function snapCut(words, start, end, duration) {
   return { start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100 };
 }
 
+// Паузы в речи (тишина ≥ 1 с между словами) — кандидаты на вырезку. Решает ИИ:
+// пустую тишину убирает, а паузу, где на экране что-то важное (показывают машину, момент в игре,
+// реакцию), оставляет.
+export const PAUSE_MIN = 1.0;
+export function pauses(words) {
+  const out = [];
+  const w = words || [];
+  for (let i = 1; i < w.length; i++) {
+    const from = w[i - 1][1], to = w[i][0];
+    if (to - from >= PAUSE_MIN) out.push({ id: "p" + (out.length + 1), from: Math.round(from * 100) / 100, to: Math.round(to * 100) / 100 });
+  }
+  return out.slice(0, 40);
+}
+
+// Выбранные ИИ паузы → куски, которые вырезаются (по краям оставляем немного тишины,
+// чтобы склейка не резала звук). Только внутри [start, end].
+const PAUSE_KEEP = 0.25;
+export function skipsFor(list, ids, start, end) {
+  const pick = new Set((ids || []).map(String));
+  const out = [];
+  for (const p of list || []) {
+    if (!pick.has(p.id)) continue;
+    const a = Math.max(start, p.from + PAUSE_KEEP), b = Math.min(end, p.to - PAUSE_KEEP);
+    if (b - a >= 0.5) out.push([Math.round(a * 100) / 100, Math.round(b * 100) / 100]);
+  }
+  return out;
+}
+
 function transcriptText(words) {
   const lines = sentences(words).map((x) => `[${x.start.toFixed(1)}–${x.end.toFixed(1)}] ${x.text}`);
   let out = "";
@@ -72,6 +102,7 @@ function transcriptText(words) {
 }
 
 export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = "", words = null }) {
+  const ps = pauses(words);
   const tl = LANG_NAMES[titleLang] || "English";
   const ul = LANG_NAMES[uiLang] || "Russian";
   const ctx = [
@@ -106,6 +137,17 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = 
     "   'wide' only if it must stay 16:9.",
     "4. pos: where the title plate goes so it does not cover faces or important action: usually 'top'.",
     `5. what: one sentence in ${ul} about what happens. why: one short sentence in ${ul} on why this cut works.`,
+    ps.length ? [
+      "6. cut_pauses: pauses in the speech inside the short. Decide each one by the context and by what is ON SCREEN:",
+      "   - remove it (put its id in cut_pauses) when it is dead air: nothing happens, nobody reacts, the screen shows nothing new",
+      "     (loading, menus, waiting, thinking, looking away). Dynamic shorts must not have empty pauses.",
+      "   - keep it when something important is shown or happens during the silence: the camera shows a car / an item / a place,",
+      "     a play or a kill in the game, a visible reaction, a reveal, a build-up of tension, or the silence is part of the joke",
+      "     (awkward silence, a pause before the punchline). If unsure because you cannot see it, keep it.",
+      `   pause_note: one short sentence in ${ul} about the pauses you kept and why (empty if you removed all or there are none).`,
+      "   Pauses (seconds of this video):",
+      ...ps.map((p) => `   ${p.id}: ${p.from.toFixed(1)}–${p.to.toFixed(1)} (${(p.to - p.from).toFixed(1)} s)`),
+    ].join("\n") : "",
     taste ? "\n" + taste : "",
   ].join("\n");
 }
@@ -127,6 +169,8 @@ export function cleanIdea(raw, duration) {
     pos: ["top", "middle", "bottom"].includes(r.pos) ? r.pos : "top",
     what: String(r.what || "").slice(0, 300),
     why: String(r.why || "").slice(0, 200),
+    cut_pauses: (Array.isArray(r.cut_pauses) ? r.cut_pauses : []).map(String).slice(0, 40),
+    pause_note: String(r.pause_note || "").slice(0, 200),
   };
 }
 
@@ -207,8 +251,12 @@ export async function aiIdea(env, clip, { video, duration, titleLang, uiLang, ta
   parts.push({ text: aiPrompt(clip, { duration, titleLang, uiLang, hasVideo: !!file, taste, words }) });
   try {
     const { json, model } = await generate(env, parts);
-    const idea = cleanIdea(json, duration);
-    return { ...idea, ...snapCut(words, idea.start, idea.end, duration), model, video: !!file };
+    const { cut_pauses, pause_note, ...idea } = cleanIdea(json, duration);
+    const cut = snapCut(words, idea.start, idea.end, duration);
+    // паузы внутри итогового клипа: сколько ИИ убрал и сколько оставил
+    const inside = pauses(words).filter((p) => p.from >= cut.start && p.to <= cut.end);
+    const skips = skipsFor(inside, cut_pauses, cut.start, cut.end);
+    return { ...idea, ...cut, skips, kept: inside.length - skips.length, pause_note: inside.length ? pause_note : "", model, video: !!file };
   } finally {
     if (file) {
       // файл и так удалится через 2 дня; убираем сразу

@@ -107,3 +107,60 @@ def test_parse_chat(tmp_path):
         {"content_offset_seconds": 1, "message": {"fragments": [{"text": "hi "}, {"text": "LUL"}]}},
     ]}))
     assert parse_chat(f) == [(1.0, "hi LUL"), (5.5, "KEKW")]
+
+
+def test_plan_jumps_at_camera_switch_instead_of_gliding():
+    # 0–5 с человек слева, на 5,0 с переключили камеру — теперь он справа
+    samples = [[(0.05, 0.2, 0.8)]] * 10 + [[(0.75, 0.9, 0.8)]] * 10
+    p = plan_crop(samples, 1920, 1080, {"max_speed": 0.5}, cuts=[5.0])
+    assert p.x_at(4.9) < 100                      # до склейки — на старом месте
+    assert p.x_at(5.0) > 1100 and p.x_at(5.02) > 1100   # в тот же кадр — на новом
+    assert p.x_at(9.5) == p.x_at(5.0)             # внутри плана стоит на месте
+    script = sendcmd_script(p, 10)
+    assert script.count("crop@track x") == 2      # одна команда в начале и одна на склейке
+
+
+def test_plan_without_cuts_still_glides():
+    samples = [[(0.05, 0.2, 0.8)]] * 10 + [[(0.75, 0.9, 0.8)]] * 10
+    xs = [x for _, x in plan_crop(samples, 1920, 1080, {"max_speed": 0.5}).keyframes]
+    assert max(abs(b - a) for a, b in zip(xs, xs[1:])) <= 606 * 0.5 * 0.5 + 1e-6
+
+
+def test_plan_shot_without_people_goes_to_center():
+    samples = [[(0.05, 0.2, 0.8)]] * 6 + [[]] * 6
+    p = plan_crop(samples, 1920, 1080, cuts=[3.0])
+    assert p.x_at(2.9) < 100 and p.x_at(3.1) == (1920 - 606) / 2
+
+
+def test_parse_cuts_skips_flicker():
+    from clipper.framing import parse_cuts
+    log = "[Parsed_showinfo_4] n:0 pts:90 pts_time:3.0 duration...\nn:1 pts_time:3.2\nn:2 pts_time:7.53\nn:3 pts_time:0.1"
+    assert parse_cuts(log) == [3.0, 7.53]
+
+
+def test_sample_people_finds_real_camera_switch(tmp_path, monkeypatch):
+    import contextlib
+    import shutil
+    import subprocess
+    import types
+
+    import pytest
+
+    import clipper.framing as fr
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg не установлен")
+    src = tmp_path / "switch.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=3",
+                    "-f", "lavfi", "-i", "mandelbrot=size=1280x720:rate=30",
+                    "-filter_complex", "[1:v]trim=duration=3,setpts=PTS-STARTPTS,format=yuv420p[m];[0:v]format=yuv420p[t];[t][m]concat=n=2:v=1[v]",
+                    "-map", "[v]", "-c:v", "libx264", str(src)], check=True)
+    det = types.SimpleNamespace(detect=lambda img: types.SimpleNamespace(detections=[]))
+    monkeypatch.setattr(fr, "_detector", lambda score: contextlib.nullcontext(det))
+    # сам MediaPipe не нужен (на CI нет libEGL): проверяем поиск склеек и выборку кадров
+    fake_mp = types.SimpleNamespace(Image=lambda **k: None, ImageFormat=types.SimpleNamespace(SRGB=1))
+    monkeypatch.setitem(__import__("sys").modules, "mediapipe", fake_mp)
+    cuts = []
+    samples = fr.sample_people(str(src), 0, 6, 1280, 720, cuts_out=cuts)
+    assert len(samples) in (12, 13)
+    assert len(cuts) == 1 and abs(cuts[0] - 3.0) < 0.1

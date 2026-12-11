@@ -30,7 +30,7 @@ from .framing import plan_crop, sample_people
 from .i18n import Tr
 from .media import clip_media, upload_media
 from .plate import clean_style, clean_text, render_plate
-from .render import output_size, probe, render_vertical
+from .render import kept_duration, output_size, probe, render_vertical
 from .webcam import clean_split, default_split, detect_webcam
 from .speech import Transcriber, snap_bounds, transcript_text
 from .telegram import Telegram, esc
@@ -528,7 +528,15 @@ def build_params(raw: dict | None) -> dict:
             return default
         return max(lo, min(hi, v)) if v == v else default
 
-    return {"id": str(b.get("id") or ""), "video_id": str(b["video_id"]), "start": start, "end": end,
+    skips = []
+    for x in (b.get("skips") or [])[:30]:
+        try:
+            a, z = max(start, float(x[0])), min(end, float(x[1]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if z - a >= 0.3 and (not skips or a - start >= skips[-1][1]):
+            skips.append((round(a - start, 3), round(z - start, 3)))  # секунды от начала клипа
+    return {"id": str(b.get("id") or ""), "video_id": str(b["video_id"]), "start": start, "end": end, "skips": skips,
             "format": fmt, "frame": frame, "zoom": num("zoom", 0.5, 3.0, 1.35), "bx": num("bx", 0.0, 1.0, 0.5), "split": clean_split(b.get("split")), "cam": _cam(b.get("cam")), "text": clean_text(b.get("text", "")),
             "style": clean_style(b.get("style")), "display": str(b.get("display") or ""),
             "reply_to": b.get("msg")}
@@ -557,8 +565,9 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
         if b["frame"] == "auto":
             progress.step(1, detail=tr("build_frame_people"))
             try:
-                samples = sample_people(vod_url, b["start"], dur, info["width"], info["height"])
-                plan = plan_crop(samples, info["width"], info["height"], config.get("framing", {}))
+                cuts: list[float] = []
+                samples = sample_people(vod_url, b["start"], dur, info["width"], info["height"], cuts_out=cuts)
+                plan = plan_crop(samples, info["width"], info["height"], config.get("framing", {}), cuts=cuts)
             except Exception:  # noqa: BLE001 — без детектора рамка по центру
                 traceback.print_exc()
         else:
@@ -576,10 +585,11 @@ def process_build(tg: Telegram, settings: dict, config: dict, workdir: Path,
     plate = render_plate(b["text"], b["style"], ow, oh, workdir / "plate.png")
     out = workdir / "built.mp4"
     render_vertical(vod_url, out, b["start"], dur, layout, render_cfg, crop_plan=plan, info=info,
-                    frame_x=frame_x, overlay=plate, blur=(b["zoom"], b["bx"]),
+                    frame_x=frame_x, overlay=plate, blur=(b["zoom"], b["bx"]), skips=b["skips"],
                     split=b["split"] or default_split(b["cam"], info["width"], info["height"],
                                                      render_cfg.get("width", 1080), render_cfg.get("height", 1920)))
 
+    dur = kept_duration(dur, b["skips"])
     progress.step(3)
     lines = [tr("build_done", display=esc(b["display"]), fmt=tr("fmt_" + b["format"]), dur=f"{dur:.0f}")]
     if b["text"]:

@@ -85,6 +85,39 @@ def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: 
     return f"[0:v]crop={w}:{h}:{x}:0,{tail}"
 
 
+def kept_parts(duration: float, skips) -> list[tuple[float, float]]:
+    """Куски, которые остаются после вырезки пауз (секунды от начала клипа)."""
+    parts, t = [], 0.0
+    for a, b in sorted(skips or []):
+        if a - t >= 0.05:
+            parts.append((t, a))
+        t = max(t, b)
+    if duration - t >= 0.05:
+        parts.append((t, duration))
+    return parts
+
+
+def skip_filter(video_label: str, parts, has_audio: bool) -> tuple[str, str, str | None]:
+    """trim/atrim каждого куска и concat встык. Возвращает (фильтр, метка видео, метка звука)."""
+    n = len(parts)
+    f = [f"{video_label}split={n}" + "".join(f"[ks{i}]" for i in range(n))]
+    if has_audio:
+        f.append("[0:a:0]asplit=" + str(n) + "".join(f"[ka{i}]" for i in range(n)))
+    pairs = ""
+    for i, (a, b) in enumerate(parts):
+        f.append(f"[ks{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[kv{i}]")
+        pairs += f"[kv{i}]"
+        if has_audio:
+            f.append(f"[ka{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[kb{i}]")
+            pairs += f"[kb{i}]"
+    f.append(f"{pairs}concat=n={n}:v=1:a={1 if has_audio else 0}[vk]" + ("[ak]" if has_audio else ""))
+    return ";".join(f), "[vk]", "[ak]" if has_audio else None
+
+
+def kept_duration(duration: float, skips) -> float:
+    return duration - sum(b - a for a, b in (skips or []))
+
+
 def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 128, max_kbps: int = 8000) -> int:
     """Битрейт видео, при котором файл гарантированно влезет в max_mb."""
     duration = max(duration, 1.0)
@@ -95,7 +128,7 @@ def video_bitrate_kbps(duration: float, max_mb: float = 48, audio_kbps: int = 12
 def render_vertical(src: Path | str, dst: Path, start: float, duration: float, layout: str, cfg: dict,
                     crop_plan=None, info: dict | None = None, frame_x: float | None = None,
                     overlay: Path | None = None, blur: tuple[float, float] | None = None,
-                    split: dict | None = None) -> Path:
+                    split: dict | None = None, skips=None) -> Path:
     """Рендер отрезка [start, start+duration] исходника. crop_plan (framing.CropPlan) —
     куда ставить рамку 9:16 в режиме crop; без него — frame_x или по центру.
     overlay — PNG размером с готовый кадр (плашка с текстом), кладётся поверх."""
@@ -116,19 +149,30 @@ def render_vertical(src: Path | str, dst: Path, start: float, duration: float, l
     if overlay:
         vf += ";[v][1:v]overlay=0:0:format=auto,format=yuv420p[vo]"
         out_label = "[vo]"
+    # вырезанные паузы (секунды от start): кадры и звук в них выкидываются, остальное склеивается встык
+    skips = [(float(a), float(b)) for a, b in (skips or []) if 0 <= float(a) < float(b) <= duration]
+    audio_map = "0:a:0"
+    if skips:
+        parts = kept_parts(duration, skips)
+        sf, out_label, audio_label = skip_filter(out_label, parts, info["has_audio"])
+        vf += ";" + sf
+        if audio_label:
+            audio_map = audio_label
+        kbps = video_bitrate_kbps(kept_duration(duration, skips), max_mb, audio_kbps, cfg.get("max_video_kbps", 8000))
 
     for _ in range(3):
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-ss", f"{start:.3f}", "-i", str(src),
+            # -t до -i: ограничивает чтение исходника (после вырезки пауз готовый клип короче)
+            "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(src),
         ]
         if overlay:
             cmd += ["-i", str(overlay)]
         cmd += [
-            "-t", f"{duration:.3f}", "-filter_complex", vf, "-map", out_label,
+            "-filter_complex", vf, "-map", out_label,
         ]
         if info["has_audio"]:
-            cmd += ["-map", "0:a:0", "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-ac", "2"]
+            cmd += ["-map", audio_map, "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-ac", "2"]
         cmd += [
             "-c:v", "libx264", "-preset", cfg.get("preset", "veryfast"), "-profile:v", "high",
             "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.3)}k", "-bufsize", f"{kbps * 2}k",

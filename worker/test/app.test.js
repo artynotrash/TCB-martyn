@@ -222,7 +222,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5, split: null, cam: null,
     text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, font: "tiktok", pos: "bottom", y: null,
       px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 },
-    display: "Lacy", msg: 55 });
+    display: "Lacy", msg: 55, skips: [] });
 
   // готовый клип отмечается в записи
   await post({ id: "job12301", built: { format: "crop", text: "Чат не поверил", start: 114, end: 146, msg: 60, thumb: "TH2" } });
@@ -534,7 +534,7 @@ test("cut follows the speech: starts at the action, never ends mid-sentence, sta
     if (!String(url).includes(":generateContent")) return prev(url, init);
     gen = JSON.parse(init.body);
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ start: 7, end: 34.8, titles: ["t"], format: "crop", pos: "top",
-      what: "w", why: "y" }) }] } }] });
+      what: "w", why: "y", cut_pauses: ["p1", "p3", "p99"], pause_note: "после «Holy shit» показывают остров" }) }] } }] });
   };
   try {
     const a = (await api("ai", { id: "job99901" })).data.ai;
@@ -543,6 +543,22 @@ test("cut follows the speech: starts at the action, never ends mid-sentence, sta
     assert.match(prompt, /\[14\.9–15\.8\] Holy shit\./, "ИИ видит точные секунды фраз");
     assert.match(prompt, /No dead air at the start/);
     assert.equal((await api("build", { id: "job99901", start: 990, end: 1030, format: "crop" })).status, 400, "за край фрагмента нельзя");
+
+    // паузы: ИИ видит список и сам решает, что вырезать; по краям остаётся немного тишины
+    assert.match(prompt, /p2: 15\.8–17\.8 \(2\.0 s\)/);
+    assert.match(prompt, /keep it when something important is shown/);
+    assert.deepEqual(a.skips, [[1008.19, 1014.67], [1019.45, 1030.97]]);
+    assert.equal(a.kept, 1);
+    assert.match(a.pause_note, /остров/);
+    const calls = [];
+    globalThis.fetch = async (url, init = {}) => { calls.push({ url: String(url), body: init.body }); return prev(url, init); };
+    const b = await api("build", { id: "job99901", start: a.start, end: a.end, format: "crop",
+      skips: [[1019.45, 1030.97], [1008.19, 1014.67], [1000, 1000.1], [1050, 1060], "x"] });
+    assert.equal(b.status, 200);
+    const sent = JSON.parse(JSON.parse(calls.find((c) => c.url.includes("/dispatches")).body).inputs.settings).build;
+    assert.deepEqual(sent.skips, [[1008.19, 1014.67], [1019.45, 1030.97]], "по порядку, внутри клипа, без мусора");
+    assert.equal((await api("build", { id: "job99901", start: 1007, end: 1012, format: "crop", skips: [[1007.5, 1011]] })).status, 400,
+      "после вырезки меньше 3 с");
   } finally {
     globalThis.fetch = prev;
   }

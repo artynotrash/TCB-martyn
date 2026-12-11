@@ -53,15 +53,16 @@ def people_track(src: Path, duration: float, width: int, height: int, cfg: dict 
                  max_points: int = 240) -> list[list[float]]:
     """Где стоит рамка 9:16 «По людям» во времени: [[секунда, доля 0–1], …] (0 — у левого края)."""
     try:
-        samples = sample_people(str(src), 0, duration, width, height)
-        plan = plan_crop(samples, width, height, cfg or {})
+        cuts: list[float] = []
+        samples = sample_people(str(src), 0, duration, width, height, cuts_out=cuts)
+        plan = plan_crop(samples, width, height, cfg or {}, cuts=cuts)  # на склейке рамка перескакивает
     except Exception:  # noqa: BLE001 — без детектора превью покажет рамку по центру
         traceback.print_exc()
         return []
     if plan is None or not plan.keyframes:
         return []
     span = max(1, width - plan.width)
-    pts = [[round(t, 1), round(min(1.0, max(0.0, x / span)), 3)] for t, x in plan.keyframes]
+    pts = [[round(t, 2), round(min(1.0, max(0.0, x / span)), 3)] for t, x in plan.keyframes]
     if len(pts) > max_points:
         k = len(pts) / max_points
         pts = [pts[int(i * k)] for i in range(max_points)]
