@@ -130,7 +130,7 @@ def test_manual_cut_sends_raw_and_records_clips(monkeypatch, tmp_path):
     assert run.process_vod(tg, "Lacy", stream, "https://hls", settings, {}, tmp_path,
                            sink=lambda r, m=None: (records.append(r), media.append(m))) == 3
     assert renders == ["original"] * 3  # всё сырое: вертикальный клип собирается в редакторе
-    assert renders.srcs == ["https://hls720"] * 3  # сырые фрагменты — из лёгкого потока 720p30
+    assert renders.srcs == ["https://hls"] * 3  # сырые фрагменты — в качестве стрима
     assert len(tg.videos) == 3 and all("raw fragment" in c for c in tg.videos)
     assert "Found 12 moments" in tg.messages[1] and "loudness +14 dB" in tg.videos[0]
     r = next(x for x in records if x["id"] == "job12301")  # клипы делаются параллельно — порядок любой
@@ -190,3 +190,10 @@ def test_build_params_rejects_bad_ranges():
     p = run.build_params({"video_id": "v1", "start": 0, "end": 10, "format": "blur", "zoom": "9", "bx": -2})
     assert (p["zoom"], p["bx"]) == (3.0, 0.0)
     assert run.build_params({"video_id": "v1", "start": 0, "end": 10, "zoom": "x"})["zoom"] == 1.35
+
+
+def test_raw_height_option_uses_light_stream(monkeypatch, tmp_path):
+    stream, renders = _fake_vod(monkeypatch)
+    settings = {"max_clips": 2, "min_len": 15, "max_len": 60}
+    run.process_vod(FakeTg(), "Lacy", stream, "https://hls", settings, {"clips": {"raw_height": 720}}, tmp_path)
+    assert renders.srcs == ["https://hls720"] * 2

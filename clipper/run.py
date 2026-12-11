@@ -322,11 +322,11 @@ def process_vod(tg: Telegram, display: str, stream, vod_url: str, settings: dict
     render_cfg = config.get("render", {})
     clips_cfg = config.get("clips", {})
     raw_pad = float(clips_cfg.get("raw_padding_sec", 15))
-    # сырые фрагменты — из потока 720p30: в разы быстрее; готовый клип редактор режет в полном качестве
+    # сырые фрагменты — в качестве стрима; raw_height: 720 в config.yaml — из потока 720p30 (быстрее, но хуже)
     raw_url = vod_url
-    if int(clips_cfg.get("raw_height", 720) or 0):
+    if int(clips_cfg.get("raw_height", 0) or 0):
         try:
-            raw_url = vod_stream_url(stream.video_id, raw_format(int(clips_cfg.get("raw_height", 720))))
+            raw_url = vod_stream_url(stream.video_id, raw_format(int(clips_cfg.get("raw_height", 0))))
         except Exception as e:  # noqa: BLE001 — нет такого потока: режем из основного
             print("raw stream:", e)
     raw_info = info if raw_url == vod_url else probe(raw_url)
