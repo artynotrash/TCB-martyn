@@ -48,8 +48,8 @@ test("applySetting clamps", () => {
   assert.equal(s.min_len, 55);
   s = applySetting({}, "layout", "next");
   assert.equal(s.layout, "blur");
-  s = applySetting({ max_clips: 20 }, "max_clips", "+1");
-  assert.equal(s.max_clips, 20);
+  s = applySetting({ max_clips: 30 }, "max_clips", "+1");
+  assert.equal(s.max_clips, 30);
 });
 
 test("wrong secret is rejected, stranger ignored", async () => {
@@ -98,7 +98,7 @@ test("add, list toggle, run, status", async () => {
   assert.match(sent.body.text, /clips: xqc/);
 });
 
-test("/top5 runs top-5 horizontally without changing saved settings", async () => {
+test("/top5 asks for the top-5 viewer clips horizontally without changing saved settings", async () => {
   const { env, calls } = setup();
   await tgUpdate(env, msg("twitch.tv/lacy"));
   calls.length = 0;
@@ -106,11 +106,21 @@ test("/top5 runs top-5 horizontally without changing saved settings", async () =
   const d = calls.find((c) => c.url.includes("/dispatches"));
   const s = JSON.parse(d.body.inputs.settings);
   assert.equal(s.max_clips, 5);
+  assert.equal(s.mode, "top");
   assert.equal(s.layout, "original");
   assert.equal(s.min_len, 15);
   const saved = (await env.STATE.get("streamers", "json")).lacy.settings;
   assert.equal(saved.layout, "crop");
   assert.equal(saved.max_clips, 8);
+
+  calls.length = 0;
+  await tgUpdate(env, msg("/run lacy 12"));
+  const r = JSON.parse(calls.find((c) => c.url.includes("/dispatches")).body.inputs.settings);
+  assert.equal(r.max_clips, 12);
+  assert.equal(r.mode, undefined);
+  calls.length = 0;
+  await tgUpdate(env, msg("/run lacy 31"));
+  assert.ok(!calls.some((c) => c.url.includes("/dispatches")));
 
   calls.length = 0;
   await tgUpdate(env, msg("/top50 lacy"));
@@ -155,6 +165,9 @@ test("autoRun dispatches once per finished stream", async () => {
   const d = calls.find((c) => c.url.includes("/dispatches"));
   assert.equal(d.body.inputs.streamer, "lacy");
   assert.equal(d.body.inputs.report_url, "https://w.example/report");
+  const auto = JSON.parse(d.body.inputs.settings);
+  assert.equal(auto.mode, "auto", "автозапуск — сырые фрагменты");
+  assert.equal(auto.max_clips, 10);
   assert.equal(await env.STATE.get("processed:lacy"), "900");
   assert.equal((await env.STATE.get("streamers", "json")).lacy.id, "1");
   assert.ok(!calls.some((c) => c.url.includes("user_id=3")), "выключенный не проверяется");
