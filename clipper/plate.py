@@ -7,6 +7,7 @@
     weight   — толщина текста: 500 (обычный) | 800 (жирный) | 900 (очень жирный)
     outline  — обводка текста: 0 | 1 (тонкая) | 2 (толстая); цвет — контрастный к тексту
     pos      — где плашка: top | middle | bottom
+    y        — центр плашки по высоте, доля кадра 0.05–0.95 (ползунок); если есть — важнее pos
 
 Шрифт Montserrat (OFL, лежит в clipper/fonts) — кириллица и латиница, толщина 100–900.
 Эмодзи рисуются цветным шрифтом Noto Color Emoji, если он есть в системе.
@@ -59,6 +60,10 @@ def clean_style(style: dict | None) -> dict:
     s["outline"] = max(0, min(2, num(s["outline"], 0)))
     if s["pos"] not in POS_Y:
         s["pos"] = "top"
+    try:
+        s["y"] = max(0.05, min(0.95, float(s.get("y"))))
+    except (TypeError, ValueError):
+        s["y"] = None
     return s
 
 
@@ -171,7 +176,7 @@ def render_plate(text: str, style: dict | None, out_w: int, out_h: int, dst: Pat
     box_w = round(max(widths)) + 2 * pad_x
     box_h = line_h * len(lines) + 2 * pad_y
     vertical = out_h > out_w
-    cy = out_h * POS_Y[s["pos"]][0 if vertical else 1]
+    cy = out_h * (s["y"] if s["y"] is not None else POS_Y[s["pos"]][0 if vertical else 1])
     x0 = round((out_w - box_w) / 2)
     y0 = round(max(0, min(out_h - box_h, cy - box_h / 2)))
 

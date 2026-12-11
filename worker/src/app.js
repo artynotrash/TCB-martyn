@@ -99,6 +99,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .lang button.on{background:rgba(169,116,255,.25);color:#fff}
 .shade{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:rgba(5,4,8,.74)}
 .shade.anim{animation:fade .18s}.shade.anim .sheet{animation:up .22s ease-out}
+.spv{position:sticky;top:-10px;z-index:2;display:flex;justify-content:center;margin:-10px -16px 0;padding:10px 16px 10px;background:#22173a}
 .sheet{border-radius:26px 26px 0 0;padding:10px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;background:linear-gradient(180deg,#24183b 0%,#16111f 55%,#100d16 100%);border-top:1px solid rgba(169,116,255,.32);box-shadow:0 -20px 50px rgba(60,20,120,.4);max-width:560px;width:100%;margin:0 auto;max-height:88vh;overflow-y:auto}
 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .num{height:72px;border-radius:16px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
@@ -119,14 +120,23 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tag.busy{background:rgba(138,75,255,.85)}
 .tags{position:absolute;left:8px;top:8px;display:flex;gap:6px}
 .dur{position:absolute;right:8px;bottom:8px}
-.stage{display:flex;justify-content:center;padding:14px;border-radius:20px;background:radial-gradient(120% 100% at 50% 0%,rgba(138,75,255,.16),rgba(255,255,255,.02));border:1px solid rgba(169,116,255,.18)}
-.pv{position:relative;overflow:hidden;border-radius:14px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5)}
-.pv .bg{position:absolute;inset:0;background-repeat:no-repeat}
-.pv .note{position:absolute;left:8px;bottom:8px;right:8px;text-align:center}
+.stage{display:flex;justify-content:center}
+.vp{position:relative;overflow:hidden;border-radius:16px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5),0 0 0 1px rgba(169,116,255,.2)}
+.vp .media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.vp .media.ph{display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.25);background:linear-gradient(135deg,#2a1d45,#15101f)}
+.vp .blurbg{filter:blur(12px) brightness(.8);transform:scale(1.15)}
+.vp .strip{position:absolute;left:0;right:0;top:28.6%;height:42.8%;overflow:hidden}
+.vp .strip .media{left:-17.5%;width:135%}
+.vp .ov{position:absolute;inset:0;pointer-events:none}
+.vp .win{position:absolute;top:0;bottom:0;border:2px solid #b38cff;border-radius:6px;box-shadow:0 0 0 2000px rgba(5,4,8,.6),0 0 18px rgba(138,75,255,.6)}
+.playb{position:absolute;left:10px;bottom:10px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(11,10,15,.7);color:#fff;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.autotag{position:absolute;right:10px;bottom:10px;gap:2px}
 .plw{position:absolute;left:0;right:0;transform:translateY(-50%);text-align:center;pointer-events:none}
-.pl{display:inline-block;font-family:Montserrat,Inter,sans-serif;line-height:1.22;white-space:nowrap}
+.pl{display:inline-block;font-family:Montserrat,Inter,sans-serif;line-height:1.22;white-space:nowrap;opacity:1}
 .tl{position:relative;height:34px;border-radius:10px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 2px,transparent 2px 8px),rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);overflow:hidden}
 .tl .mo{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.07)}
+.tl .ph{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.8);left:0;pointer-events:none}
+.tl{cursor:pointer}
 .tl .sel{position:absolute;top:0;bottom:0;border-radius:8px;background:linear-gradient(180deg,rgba(169,116,255,.45),rgba(138,75,255,.25));border:2px solid #b38cff;box-shadow:0 0 16px rgba(138,75,255,.5)}
 .tlx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
 .trim{display:flex;align-items:center;gap:8px}
@@ -198,14 +208,14 @@ var TX = {
     editor: "Редактор", trimT: "Обрезка", start: "Начало", end: "Конец", earlier: "−1 с", later: "+1 с", sec: "с", reset: "Сбросить",
     moment: "найденный момент", format: "Формат", fWide: "16:9", fCrop: "9:16 рамка", fBlur: "9:16 размытие",
     fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие",
-    frame: "Рамка", byPeople: "По людям", byPeopleNote: "рамка сама поедет за людьми", left: "левее", right: "правее",
+    frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
     text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
     buildStarted: "Собираю. Готовый клип придёт в чат через 2–5 минут", noVod: "Записи этого стрима больше нет — собрать клип нельзя, только посмотреть в чате.",
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
     styleTitle: "Стиль плашки", presets: "Готовые", pClassic: "Классика", pDark: "Тёмная", pOutline: "Обводка", pNeon: "Неон", pYellow: "Жёлтая",
     plate: "Плашка", none: "Нет", opacity: "Прозрачность плашки", textColor: "Цвет текста", weight: "Толщина текста", wN: "обычный", wB: "жирный", wX: "очень жирный",
-    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
+    outline: "Обводка текста", o0: "Нет", o1: "Тонкая", o2: "Толстая", position: "Положение по высоте", pTop: "Сверху", pMid: "В центре", pBot: "Снизу", done: "Готово",
     sample: "Пример текста", openInTg: "Это приложение открывается из Telegram: в чате с ботом нажмите кнопку «App» слева от поля ввода.",
     errN: "Ошибка ", min: " мин", h: " ч", d: " дн.", hm: function (h, m) { return h + " ч " + m + " мин"; }
   },
@@ -241,14 +251,14 @@ var TX = {
     editor: "Editor", trimT: "Trim", start: "Start", end: "End", earlier: "−1 s", later: "+1 s", sec: "s", reset: "Reset",
     moment: "found moment", format: "Format", fWide: "16:9", fCrop: "9:16 frame", fBlur: "9:16 blur",
     fWideS: "as streamed", fCropS: "frame", fBlurS: "blur",
-    frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame follows people by itself", left: "left", right: "right",
+    frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
     text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
     build: "Build clip", building: "Building…", buildAgain: "Build again",
     buildStarted: "Building. The clip will arrive in the bot chat in 2–5 minutes", noVod: "This stream's recording is gone — the clip can't be built, only watched in the chat.",
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
     styleTitle: "Plate style", presets: "Presets", pClassic: "Classic", pDark: "Dark", pOutline: "Outline", pNeon: "Neon", pYellow: "Yellow",
     plate: "Plate", none: "None", opacity: "Plate opacity", textColor: "Text color", weight: "Text weight", wN: "regular", wB: "bold", wX: "black",
-    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Position", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
+    outline: "Text outline", o0: "None", o1: "Thin", o2: "Thick", position: "Vertical position", pTop: "Top", pMid: "Middle", pBot: "Bottom", done: "Done",
     sample: "Sample text", openInTg: "Open this app from Telegram: in the bot chat tap the «App» button left of the message field.",
     errN: "Error ", min: " min", h: " h", d: " d", hm: function (h, m) { return h + " h " + m + " min"; }
   }
@@ -284,6 +294,7 @@ var I = {
   people: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1-3.4 3.7-5.2 7-5.2s6 1.8 7 5.2"/></svg>',
   film: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10 9.5v5l4.2-2.5z"/></svg>',
   clock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l2.8 1.8"/></svg>',
+  pause: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5.5" width="4" height="13" rx="1"/><rect x="13.5" y="5.5" width="4" height="13" rx="1"/></svg>',
   play: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 5.5v13l10-6.5z"/></svg>',
   rank: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 19v-6M12 19V6M18 19v-9"/></svg>',
   search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7d7a8c" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
@@ -417,6 +428,7 @@ function pumpThumbs() {
 function paintThumbs(key) {
   var els = document.querySelectorAll('[data-th="' + key + '"]');
   for (var i = 0; i < els.length; i++) els[i].style.backgroundImage = "url('" + S.thumbs[key] + "')";
+  if (S.edit === key && !document.getElementById("vid")) render();
 }
 
 // ---------------------------------------------------------------------------
@@ -548,12 +560,12 @@ function viewClips() {
   }
   var list = all.filter(function (c) { return S.clipFilter === "all" || c.login === S.clipFilter; });
   list.forEach(function (c) {
-    needThumb(c);
+    if (!c.mp) needThumb(c);
     var s = byLogin(c.login) || {};
     var line = c.quote ? "«" + c.quote + "»" : c.title ? "«" + c.title + "»" : c.why || c.stream_title || "";
     var meta = "#" + c.n + (c.views ? " · 👁 " + c.views : c.score ? " · ⭐ " + c.score : "") + " · " + ago(c.created);
     h += '<button class="card" style="padding:10px;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%" data-act="edit" data-id="' + esc(c.id) + '">' +
-      '<span class="th" data-th="' + esc(thumbKey(c)) + '" style="' + thumbStyle(thumbKey(c)) + '"><span class="ph">' + I.film + "</span>" + clipTags(c) +
+      '<span class="th" data-th="' + esc(thumbKey(c)) + '" style="' + (c.mp ? "background-image:url('" + esc(c.mp) + "')" : thumbStyle(thumbKey(c))) + '"><span class="ph">' + I.film + "</span>" + clipTags(c) +
       '<span class="tag dur">' + mmss(c.win[1] - c.win[0]) + "</span></span>" +
       '<span class="row" style="gap:10px;padding:0 4px 4px">' + av(s.avatar, c.display, 32) + "</span>" +
       '<span class="col"><span class="meta" style="color:var(--ink);font-size:14px;font-weight:600">' + esc(line || c.display) + "</span>" +
@@ -574,7 +586,8 @@ var PRESETS = [
   ["pNeon", { bg: "purple", opacity: 90, color: "white", weight: 900, outline: 0 }],
   ["pYellow", { bg: "yellow", opacity: 100, color: "black", weight: 900, outline: 0 }]
 ];
-var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0, pos: "top" };
+var POS_Y = { top: 0.16, middle: 0.5, bottom: 0.8 };
+var DEFAULT_STYLE = { bg: "white", opacity: 100, color: "black", weight: 800, outline: 0, pos: "top", y: 0.16 };
 
 function loadJSON(key, def) {
   try { var v = JSON.parse(localStorage.getItem(key) || "null"); return v || def; } catch (e) { return def; }
@@ -591,7 +604,8 @@ function openEditor(id) {
     format: b.format || loadJSON("fmt", "crop"), frame: 0.5, auto: true, text: b.text || "",
     style: Object.assign({}, DEFAULT_STYLE, loadJSON("plateStyle", {}))
   };
-  S.edit = id; S.confirmClipDel = false;
+  if (S.ed.style.y == null) S.ed.style.y = POS_Y[S.ed.style.pos] || 0.16;
+  S.edit = id; S.confirmClipDel = false; S.vt = null;
   render();
   window.scrollTo(0, 0);
 }
@@ -644,39 +658,75 @@ function fitPlate(txt, weight, w, hgt) {
   if (lines.length > 2) { lines = lines.slice(0, 2); lines[1] = lines[1].slice(0, -1) + "…"; }
   return { lines: lines, size: size };
 }
-// Плашка в превью: те же пропорции, что в plate.py (размер, отступы, место по высоте).
+// Плашка в превью: те же пропорции, что в plate.py. Прозрачность — только у плашки, текст всегда плотный.
 function plateHtml(text, st, w, hgt, sample) {
   var txt = String(text || "").replace(/\s+/g, " ").trim() || (sample ? t("sample") : "");
   if (!txt) return "";
-  var vertical = hgt > w;
   var fit = fitPlate(txt, st.weight, w, hgt), size = fit.size;
-  var y = { top: vertical ? 16 : 13, middle: 50, bottom: vertical ? 80 : 85 }[st.pos] || 16;
+  var y = (st.y != null ? st.y : POS_Y[st.pos] || 0.16) * 100;
   var bg = st.bg === "none" ? "transparent" : "rgba(" + PLATE[st.bg] + "," + (st.opacity / 100) + ")";
   var stroke = [0, size * 0.06, size * 0.12][st.outline] || 0;
-  return '<div class="plw" style="top:' + y + '%"><span class="pl" style="max-width:' + (vertical ? 82 : 62) + "%;font-size:" + size.toFixed(1) +
+  return '<div class="plw" style="top:' + y.toFixed(1) + '%"><span class="pl" style="font-size:' + size.toFixed(1) +
     "px;font-weight:" + st.weight + ";padding:" + (size * 0.34).toFixed(1) + "px " + (size * 0.6).toFixed(1) + "px;border-radius:" + (size * 0.36).toFixed(1) +
     "px;background:" + bg + ";color:rgb(" + PLATE[st.color] + ");text-shadow:" + strokeShadow(stroke, contrastRgb(st.color)) + '">' + fit.lines.map(esc).join("<br>") + "</span></div>";
 }
-function previewInner(c, ed, maxH, sample) {
-  var key = thumbKey(c);
-  var img = thumbStyle(key);
-  var w, hgt, inner;
-  if (ed.format === "wide") {
-    w = Math.min(maxH * 16 / 9, 360); hgt = w * 9 / 16;
-    inner = '<div class="bg" data-th="' + esc(key) + '" style="' + img + ';background-size:cover;background-position:center"></div>';
-  } else {
-    hgt = maxH; w = hgt * 9 / 16;
-    if (ed.format === "crop") {
-      var x = ed.auto ? 50 : ed.frame * 100;
-      inner = '<div class="bg" data-th="' + esc(key) + '" style="' + img + ";background-size:auto 100%;background-position:" + x + '% 50%"></div>' +
-        (ed.auto ? '<span class="tag note" style="justify-content:center">' + I.person + "&nbsp;" + t("byPeopleNote") + "</span>" : "");
-    } else {
-      inner = '<div class="bg" data-th="' + esc(key) + '" style="' + img + ';background-size:cover;background-position:center;filter:blur(10px) brightness(.85);transform:scale(1.15)"></div>' +
-        '<div class="bg" data-th="' + esc(key) + '" style="' + img + ';top:28.6%;bottom:auto;height:42.8%;background-size:135% auto;background-position:center"></div>';
+
+// Превью: широкий кадр (видео фрагмента), поверх — рамка 9:16 там, где она встанет, и плашка.
+function imgUrl(c) {
+  if (c.mp) return c.mp;
+  var u = S.thumbs[thumbKey(c)];
+  return u && u !== "x" ? u : "";
+}
+function srcRatio(c) { return c.src && c.src[0] && c.src[1] ? c.src[0] / c.src[1] : 16 / 9; }
+function winFrac(c) { return Math.min(1, (9 / 16) / srcRatio(c)); }          // ширина рамки 9:16 в долях кадра
+function trackAt(c, vt) {
+  var tr = c.track || [];
+  if (!tr.length) return 0.5;
+  if (vt <= tr[0][0]) return tr[0][1];
+  for (var i = 1; i < tr.length; i++) {
+    if (vt <= tr[i][0]) {
+      var a = tr[i - 1], b = tr[i], k = (vt - a[0]) / Math.max(0.01, b[0] - a[0]);
+      return a[1] + (b[1] - a[1]) * k;
     }
   }
-  return '<div class="pv" style="width:' + w.toFixed(0) + "px;height:" + hgt.toFixed(0) + 'px">' + inner + plateHtml(ed.text, ed.style, w, hgt, sample) + "</div>";
+  return tr[tr.length - 1][1];
 }
+function frameX(c, ed, vt) { return ed.auto ? trackAt(c, vt || 0) : ed.frame; }
+function stageSize(c, ed, maxW, maxH) {
+  if (ed.format === "blur") { var h = maxH; return { w: h * 9 / 16, h: h }; }
+  var w = maxW;
+  return { w: w, h: w / srcRatio(c) };
+}
+function overlayHtml(c, ed, box, vt, sample) {
+  if (ed.format === "crop") {
+    var ww = winFrac(c), x = frameX(c, ed, vt);
+    return '<div class="win" id="win" style="width:' + (ww * 100).toFixed(2) + "%;left:" + (x * (1 - ww) * 100).toFixed(2) + '%">' +
+      plateHtml(ed.text, ed.style, box.w * ww, box.h, sample) + "</div>";
+  }
+  return plateHtml(ed.text, ed.style, box.w, box.h, sample);
+}
+function curVt() {
+  var v = document.getElementById("vid");
+  return v ? v.currentTime : S.vt || 0;
+}
+function mediaHtml(c, ed, withVideo) {
+  var img = imgUrl(c);
+  var still = img ? '<img class="media" src="' + esc(img) + '" alt="">' : '<span class="media ph">' + I.film + "</span>";
+  var main = withVideo && c.mv ? '<video id="vid" class="media" playsinline webkit-playsinline preload="metadata" src="' + esc(c.mv) + '"' + (img ? ' poster="' + esc(img) + '"' : "") + "></video>" : still;
+  if (ed.format !== "blur") return main;
+  return (img ? '<img class="media blurbg" src="' + esc(img) + '" alt="">' : "") + '<div class="strip">' + main + "</div>";
+}
+function stageHtml(c, ed, maxW, maxH, main) {
+  var box = stageSize(c, ed, maxW, maxH);
+  var vt = main ? curVt() : (c.sel[0] + c.sel[1]) / 2 - c.win[0] - (c.pv_off || 0);
+  return '<div class="vp" ' + (main ? 'id="vp" ' : "") + 'style="width:' + box.w.toFixed(0) + "px;height:" + box.h.toFixed(0) + 'px">' +
+    mediaHtml(c, ed, main) + '<div class="ov" ' + (main ? 'id="ov"' : 'id="ovs"') + ">" + overlayHtml(c, ed, box, vt, !main) + "</div>" +
+    (main && c.mv ? '<button class="playb" id="playb" aria-label="Play" data-act="play">' + I.play + "</button>" : "") +
+    (main && ed.format === "crop" && ed.auto ? '<span class="tag autotag">' + I.person + "&nbsp;" + (c.track && c.track.length > 1 ? t("byPeopleLive") : t("byPeopleNote")) + "</span>" : "") +
+    "</div>";
+}
+function stageW() { return Math.min(window.innerWidth - 32, 528); }
+
 function trimRow(label, val, which) {
   return '<div class="trim"><span class="t"><span class="lbl">' + label + "</span><b>" + mmss(val) + "</b></span>" +
     '<button class="ghost" data-act="trim" data-w="' + which + '" data-d="-1">' + t("earlier") + "</button>" +
@@ -685,41 +735,39 @@ function trimRow(label, val, which) {
 function viewEditor() {
   var c = clipById(S.edit);
   if (!c) { S.edit = null; return viewClips(); }
-  needThumb(c);
+  if (!c.mp) needThumb(c);
   var ed = S.ed, w0 = c.win[0], span = Math.max(1, c.win[1] - c.win[0]);
   var pct = function (v) { return ((v - w0) / span * 100).toFixed(2); };
   var busy = buildJob(c.id);
   var h = '<div class="row"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
     '<span class="col"><span class="name" style="font-size:20px">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
-  h += '<div class="stage" id="pv">' + previewInner(c, ed, 330) + "</div>";
-  if (!c.vod) {
-    return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
-  }
-  // обрезка
-  h += '<section class="card pad"><div class="row" style="justify-content:space-between"><h2>' + t("trimT") + '</h2><span class="lbl" style="font-variant-numeric:tabular-nums">' +
-    mmss(ed.end - ed.start) + " · " + Math.round(ed.end - ed.start) + " " + t("sec") + "</span></div>" +
-    '<div class="tl"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
-    '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span></div>' +
-    '<div class="tlx"><span>0:00</span><span>' + t("moment") + " " + mmss(c.sel[0] - w0) + "–" + mmss(c.sel[1] - w0) + "</span><span>" + mmss(span) + "</span></div>" +
-    trimRow(t("start"), ed.start - w0, "start") + trimRow(t("end"), ed.end - w0, "end") +
-    (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="btn ghost" style="height:38px;font-size:13px" data-act="trim-reset">' + t("reset") + "</button>" : "") +
-    "</section>";
+  h += '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>";
+  if (!c.vod) return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
+  // шкала фрагмента: выбранный кусок, найденный момент, где сейчас видео; нажатие — перемотка
+  h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="tl" id="tl" data-act="seek"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
+    '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' + (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
+    '<div class="tlx"><span>0:00</span><b style="color:var(--acc)">' + mmss(ed.start - w0) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start) + " " + t("sec") +
+    "</b><span>" + mmss(span) + "</span></div></div>";
   // формат и рамка
   h += '<section class="card pad"><h2>' + t("format") + '</h2><div class="seg two">' + [["wide", "16:9", t("fWideS")], ["crop", "9:16", t("fCropS")], ["blur", "9:16", t("fBlurS")]].map(function (f) {
     return '<button class="' + (ed.format === f[0] ? "on" : "") + '" data-act="fmt" data-v="' + f[0] + '">' + f[1] + "<small>" + f[2] + "</small></button>";
   }).join("") + "</div>";
   if (ed.format === "crop") {
-    h += '<div class="row" style="justify-content:space-between"><span class="lbl">' + t("frame") + "</span>" +
-      '<button class="chip' + (ed.auto ? " on" : "") + '" style="height:34px;display:flex;align-items:center;gap:6px" data-act="auto-frame">' + I.person + t("byPeople") + "</button></div>" +
-      '<input id="frame" type="range" min="0" max="100" step="1" value="' + Math.round(ed.frame * 100) + '" style="--p:' + Math.round(ed.frame * 100) + '%"' + (ed.auto ? " disabled" : "") + ">" +
-      '<div class="tlx"><span>← ' + t("left") + "</span><span>" + t("right") + " →</span></div>";
+    h += '<div class="row" style="gap:10px"><span class="lbl">' + t("frame") + "</span>" +
+      '<input id="frame" type="range" min="0" max="100" step="1" value="' + Math.round(ed.frame * 100) + '" style="flex:1;--p:' + Math.round(ed.frame * 100) + '%"' + (ed.auto ? " disabled" : "") + ">" +
+      '<button class="chip' + (ed.auto ? " on" : "") + '" style="height:36px;display:flex;align-items:center;gap:6px;padding:0 12px" data-act="auto-frame">' + I.person + t("byPeople") + "</button></div>";
   }
   h += "</section>";
   // текст
-  h += '<section class="card pad"><h2>' + t("text") + '</h2><div class="txt"><input id="ptext" maxlength="70" value="' + esc(ed.text) + '" placeholder="' + esc(t("textPh")) + '" enterkeyhint="done">' +
-    '<span id="pcount" class="lbl" style="font-variant-numeric:tabular-nums">' + ed.text.length + "/70</span></div>" +
-    '<div class="grid2">' + (c.quote ? '<button class="btn ghost" data-act="quote">' + I.quote + t("quote") + "</button>" : "<span></span>") +
-    '<button class="btn ghost" data-act="style">' + I.brush + t("style") + "</button></div></section>";
+  h += '<section class="card pad"><div class="row" style="justify-content:space-between"><h2>' + t("text") + ' <span id="pcount" class="lbl" style="font-weight:400">· ' + ed.text.length + "/70</span></h2>" +
+    '<button class="chip" style="height:36px;display:flex;align-items:center;gap:6px;padding:0 12px" data-act="style">' + I.brush + t("style") + "</button></div>" +
+    '<div class="txt"><input id="ptext" maxlength="70" value="' + esc(ed.text) + '" placeholder="' + esc(t("textPh")) + '" enterkeyhint="done">' +
+    (c.quote ? '<button class="chip" style="height:36px;display:flex;align-items:center;gap:4px;padding:0 10px" aria-label="' + t("quote") + '" data-act="quote">' + I.quote + "</button>" : "") +
+    "</div></section>";
+  // обрезка ±1 с
+  h += '<section class="card pad">' + trimRow(t("start"), ed.start - w0, "start") + trimRow(t("end"), ed.end - w0, "end") +
+    (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="btn ghost" style="height:38px;font-size:13px" data-act="trim-reset">' + t("reset") + "</button>" : "") +
+    "</section>";
   h += '<button class="btn ' + (busy ? "ok" : "pri") + '" style="height:54px;border-radius:16px;font-size:16px" data-act="build"' + (busy ? " disabled" : "") + ">" +
     I.wand + (busy ? t("building") : c.built ? t("buildAgain") : t("build")) + "</button>";
   return h + removeClipBtn();
@@ -728,10 +776,67 @@ function removeClipBtn() {
   return '<button class="btn" style="height:44px;border-radius:14px;border:1px solid rgba(255,77,94,.22);background:none;color:#ff8a96;font-size:14px" data-act="clip-remove">' +
     (S.confirmClipDel ? t("removeClipAgain") : t("removeClip")) + "</button>";
 }
+// Перерисовать только то, что поверх видео (видео не трогаем — не сбивается воспроизведение).
 function refreshPreview() {
-  var c = clipById(S.edit), box = document.getElementById("pv"), sp = document.getElementById("spv");
-  if (c && box) box.innerHTML = previewInner(c, S.ed, 330);
-  if (c && sp) sp.innerHTML = previewInner(c, S.ed, 200, true);
+  var c = clipById(S.edit);
+  if (!c || !S.ed) return;
+  var vp = document.getElementById("vp"), ov = document.getElementById("ov"), ovs = document.getElementById("ovs");
+  if (vp && ov) ov.innerHTML = overlayHtml(c, S.ed, { w: vp.offsetWidth, h: vp.offsetHeight }, curVt());
+  if (ovs) ovs.innerHTML = overlayHtml(c, S.ed, { w: ovs.parentNode.offsetWidth, h: ovs.parentNode.offsetHeight }, 0, true);
+}
+
+// Плеер: играет выбранный кусок по кругу, рамка «По людям» едет за людьми, на шкале — где сейчас видео.
+function syncPlayer() {
+  var v = document.getElementById("vid"), c = clipById(S.edit), ed = S.ed;
+  if (!v || !c || !ed) return;
+  var off = c.pv_off || 0, w0 = c.win[0], span = Math.max(1, c.win[1] - c.win[0]);
+  var wt = off + v.currentTime;
+  if (!v.paused && wt >= ed.end - w0) { v.pause(); v.currentTime = Math.max(0, ed.start - w0 - off); }
+  var ph = document.getElementById("ph");
+  if (ph) ph.style.left = Math.max(0, Math.min(100, wt / span * 100)).toFixed(2) + "%";
+  var win = document.getElementById("win");
+  if (win && ed.format === "crop" && ed.auto) win.style.left = (trackAt(c, v.currentTime) * (1 - winFrac(c)) * 100).toFixed(2) + "%";
+  var pb = document.getElementById("playb");
+  if (pb) pb.innerHTML = v.paused ? I.play : I.pause;
+}
+var playerLoop = 0;
+function loopPlayer() {
+  cancelAnimationFrame(playerLoop);
+  var tick = function () {
+    syncPlayer();
+    var v = document.getElementById("vid");
+    if (v && !v.paused) playerLoop = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function seekTo(windowRel) {
+  var v = document.getElementById("vid"), c = clipById(S.edit);
+  if (!v || !c) return;
+  var vt = Math.max(0, windowRel - (c.pv_off || 0));
+  if (v.duration) vt = Math.min(vt, v.duration - 0.05);
+  try { v.currentTime = vt; } catch (e) {}
+  setTimeout(syncPlayer, 60);
+}
+function togglePlay() {
+  var v = document.getElementById("vid"), c = clipById(S.edit), ed = S.ed;
+  if (!v || !c) return;
+  if (v.paused) {
+    var wt = (c.pv_off || 0) + v.currentTime;
+    if (wt < ed.start - c.win[0] - 0.3 || wt >= ed.end - c.win[0] - 0.2) seekTo(ed.start - c.win[0]);
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {});
+  } else v.pause();
+  loopPlayer();
+}
+function bindPlayer() {
+  var v = document.getElementById("vid");
+  if (!v || v.dataset.bound) return;
+  v.dataset.bound = "1";
+  ["play", "pause", "seeked", "loadedmetadata"].forEach(function (ev) { v.addEventListener(ev, loopPlayer); });
+  v.addEventListener("loadedmetadata", function () {
+    var c = clipById(S.edit);
+    if (c && S.ed && v.currentTime < 0.01) seekTo(S.ed.start - c.win[0]);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -829,16 +934,17 @@ function styleSheet() {
   }).join("") + "</div>";
   return '<div class="sheet" role="dialog" aria-label="' + t("styleTitle") + '">' +
     '<div class="row"><span class="col"><span style="font-size:18px;font-weight:700">' + t("styleTitle") + "</span></span>" + sheetClose() + "</div>" +
-    '<div id="spv" style="display:flex;justify-content:center">' + previewInner(c, S.ed, 200, true) + "</div>" +
+    '<div class="spv">' + stageHtml(c, S.ed, Math.min(window.innerWidth - 32, 356), 220, false) + "</div>" +
     opt(t("presets"), presets) +
     opt(t("plate"), sw("bg", ["white", "black", "purple", "yellow", "red"], true)) +
-    opt(t("opacity") + ' · <b id="opv">' + st.opacity + "%</b>", '<input id="opacity" type="range" min="10" max="100" step="5" value="' + st.opacity + '" style="--p:' + ((st.opacity - 10) / 90 * 100).toFixed(0) + '%"' + (st.bg === "none" ? " disabled" : "") + ">") +
+    opt(t("opacity") + ' · <b id="opv">' + st.opacity + "%</b>", '<input id="opacity" type="range" min="0" max="100" step="5" value="' + st.opacity + '" style="--p:' + st.opacity + '%"' + (st.bg === "none" ? " disabled" : "") + ">") +
     opt(t("textColor"), sw("color", ["white", "black", "yellow", "purple", "red"])) +
     opt(t("weight"), seg("weight", [[500, '<span style="font:500 17px Montserrat,sans-serif">Aa</span><small>' + t("wN") + "</small>"],
       [800, '<span style="font:800 17px Montserrat,sans-serif">Aa</span><small>' + t("wB") + "</small>"],
       [900, '<span style="font:900 17px Montserrat,sans-serif">Aa</span><small>' + t("wX") + "</small>"]], "two")) +
     opt(t("outline"), seg("outline", [[0, t("o0")], [1, t("o1")], [2, t("o2")]])) +
-    opt(t("position"), seg("pos", [["top", t("pTop")], ["middle", t("pMid")], ["bottom", t("pBot")]])) +
+    opt(t("position") + ' · <b id="posv">' + Math.round(st.y * 100) + "%</b>", seg("pos", [["top", t("pTop")], ["middle", t("pMid")], ["bottom", t("pBot")]]) +
+      '<input id="posy" type="range" min="5" max="95" step="1" value="' + Math.round(st.y * 100) + '" style="--p:' + ((st.y * 100 - 5) / 90 * 100).toFixed(0) + '%">') +
     '<button class="btn pri" style="height:50px;border-radius:16px" data-act="close">' + t("done") + "</button></div>";
 }
 function viewSheet() {
@@ -871,8 +977,15 @@ function viewSheet() {
 
 function render() {
   var y = window.scrollY;
+  var oldVid = document.getElementById("vid");
   var body = S.tab === "now" ? viewNow() : S.tab === "clips" ? (S.edit ? viewEditor() : viewClips()) : S.open ? viewStreamer() : viewList();
+  if (oldVid) S.vt = oldVid.currentTime;
   root.innerHTML = '<main class="page">' + body + "</main>" + viewTabs();
+  var newVid = document.getElementById("vid");
+  if (oldVid && newVid && oldVid.getAttribute("src") === newVid.getAttribute("src")) {
+    newVid.parentNode.replaceChild(oldVid, newVid);  // то же видео — не перезагружаем, позиция и звук сохраняются
+  } else if (oldVid) oldVid.pause();
+  bindPlayer(); syncPlayer();
   layer.innerHTML = viewSheet();
   if (S.tab === "list" && !S.open) viewResults();
   window.scrollTo(0, y);
@@ -996,9 +1109,19 @@ root.addEventListener("input", function (e) {
   }, 350);
 });
 layer.addEventListener("input", function (e) {
+  if (e.target.id === "posy" && S.ed) {
+    S.ed.style.y = Number(e.target.value) / 100;
+    S.ed.style.pos = Math.abs(S.ed.style.y - 0.5) < 0.04 ? "middle" : S.ed.style.y < 0.5 ? "top" : "bottom";
+    e.target.style.setProperty("--p", ((S.ed.style.y * 100 - 5) / 90 * 100).toFixed(0) + "%");
+    document.getElementById("posv").textContent = Math.round(S.ed.style.y * 100) + "%";
+    var pb = document.querySelectorAll('[data-f="pos"]');
+    for (var i = 0; i < pb.length; i++) pb[i].classList.toggle("on", pb[i].dataset.v === S.ed.style.pos);
+    refreshPreview(); saveEd();
+    return;
+  }
   if (e.target.id === "opacity" && S.ed) {
     S.ed.style.opacity = Number(e.target.value);
-    e.target.style.setProperty("--p", ((S.ed.style.opacity - 10) / 90 * 100).toFixed(0) + "%");
+    e.target.style.setProperty("--p", S.ed.style.opacity + "%");
     document.getElementById("opv").textContent = S.ed.style.opacity + "%";
     refreshPreview(); saveEd();
     return;
@@ -1082,11 +1205,22 @@ function onClick(e) {
   var c = clipById(S.edit), ed = S.ed;
   if (c && ed) {
     if (act === "trim") {
-      var d = Number(el.dataset.d);
+      var d = Number(el.dataset.d), vv = document.getElementById("vid");
       if (el.dataset.w === "start") ed.start = Math.max(c.win[0], Math.min(ed.end - 3, ed.start + d));
       else ed.end = Math.min(c.win[1], Math.max(ed.start + 3, ed.end + d));
       ed.start = Math.round(ed.start * 100) / 100; ed.end = Math.round(ed.end * 100) / 100;
-      haptic(); saveEd(); render(); return;
+      if (vv) vv.pause();
+      haptic(); saveEd(); render();
+      // показываем кадр на новой границе
+      seekTo(el.dataset.w === "start" ? ed.start - c.win[0] : Math.max(ed.start - c.win[0], ed.end - c.win[0] - 0.1));
+      return;
+    }
+    if (act === "play") { togglePlay(); return; }
+    if (act === "seek") {
+      var r = el.getBoundingClientRect();
+      var frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      seekTo(frac * (c.win[1] - c.win[0]));
+      return;
     }
     if (act === "trim-reset") { ed.start = c.sel[0]; ed.end = c.sel[1]; haptic(); saveEd(); render(); return; }
     if (act === "fmt") { ed.format = el.dataset.v; haptic(); saveEd(); render(); return; }
@@ -1096,6 +1230,7 @@ function onClick(e) {
     if (act === "st") {
       var f = el.dataset.f, val = el.dataset.v;
       ed.style[f] = f === "weight" || f === "outline" ? Number(val) : val;
+      if (f === "pos") ed.style.y = POS_Y[val];
       haptic(); saveEd(); layer.innerHTML = viewSheet(); refreshPreview(); return;
     }
     if (act === "preset") {
