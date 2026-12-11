@@ -35,7 +35,7 @@ def test_long_text_fits_two_lines():
 
 def test_style_is_cleaned():
     s = clean_style({"bg": "pink", "opacity": "300", "weight": "720", "outline": 9, "pos": "left", "color": "x"})
-    assert s == {"bg": "white", "opacity": 100, "color": "black", "weight": 800, "outline": 2, "pos": "top", "y": None,
+    assert s == {"bg": "white", "opacity": 100, "color": "black", "weight": 700, "outline": 2, "pos": "top", "y": None, "font": "tiktok",
                  "px": 0.6, "py": 0.34, "rad": 0.38, "lh": 1.22}
     assert contrast((255, 255, 255)) == (0, 0, 0) and contrast((17, 17, 17)) == (255, 255, 255)
 
@@ -81,3 +81,12 @@ def test_plate_corner_radius(tmp_path):
     assert sq.getpixel((l, t)) == 255  # прямой угол залит
     l, t, _, _ = rd.getbbox()
     assert rd.getpixel((l + 1, t + 1)) == 0  # круглый край — угол пустой
+
+
+def test_fonts_tiktok_default_and_montserrat(tmp_path):
+    assert clean_style({})["font"] == "tiktok"
+    assert clean_style({"font": "comic"})["font"] == "tiktok"
+    assert clean_style({"weight": 800})["weight"] == 700  # старая «жирная» → новая жирная
+    a = Image.open(render_plate("Ron real accent slips out", {"font": "tiktok"}, 1080, 1920, tmp_path / "t.png"))
+    b = Image.open(render_plate("Ron real accent slips out", {"font": "montserrat"}, 1080, 1920, tmp_path / "m.png"))
+    assert a.getbbox() != b.getbbox()  # разные шрифты — разная ширина
