@@ -27,7 +27,7 @@
 
 import { APP_HTML } from "./app.js";
 import { tr, UI_LANGS } from "./i18n.js";
-import { aiCam, aiIdea } from "./ai.js";
+import { aiCam, aiIdea, aiRef, tasteOf, tasteText } from "./ai.js";
 
 export const DEFAULT_SETTINGS = {
   min_len: 15, // секунд
@@ -44,6 +44,11 @@ const RESERVED = new Set([
 ]);
 const LOGIN_RE = /^[a-z0-9_]{3,25}$/;
 const WORKFLOW_FILE = "process.yml";
+const LEARN_FILE = "learn.yml";
+// ссылки на ролики-образцы (не Twitch): TikTok, YouTube Shorts / видео, Instagram Reels и прочее, что умеет yt-dlp
+const REF_URL_RE = /https?:\/\/(?:[a-z0-9-]+\.)*(?:tiktok\.com|youtube\.com|youtu\.be|instagram\.com|x\.com|twitter\.com|vk\.com|vkvideo\.ru|kick\.com)\/\S+/i;
+const REF_MAX = 40;
+const REF_VIDEO_MAX = 60 * 1024 * 1024;
 const MAX_CUT = 30; // «Нарезать»: от 1 до 30 моментов
 const AUTO_OVERRIDE = { mode: "auto", max_clips: 10 }; // автозапуск: 10 сырых горизонтальных фрагментов
 
@@ -62,6 +67,9 @@ export default {
       }
       if (request.method === "POST" && url.pathname === "/clip") {
         return await handleClip(request, env);
+      }
+      if (request.method === "POST" && url.pathname === "/ref") {
+        return await handleRef(request, env, url);
       }
       if (request.method === "POST" && url.pathname === "/media") {
         return await handleMediaUpload(request, env, url);
@@ -391,8 +399,102 @@ async function handleMessage(env, origin, msg) {
   const logins = parseTwitchLogins(text);
   if (logins.length) return addStreamers(env, chatId, logins, t);
 
+  // ролик-образец: видео файлом или ссылка на TikTok / Shorts / Reels — ИИ учится монтировать «как тут»
+  const vid = msg.video || (msg.document && /^video\//.test(msg.document.mime_type || "") ? msg.document : null) || msg.animation;
+  const refUrl = (text.match(REF_URL_RE) || [])[0];
+  if (vid || refUrl) {
+    if (vid && vid.file_size > 20 * 1024 * 1024) return send(env, chatId, t("ref_big"));
+    try {
+      const r = await startLearn(env, origin, vid ? { file_id: vid.file_id } : { url: refUrl });
+      return send(env, chatId, t("ref_started", r.count));
+    } catch (e) {
+      return send(env, chatId, `${t("ref_fail")}: ${escapeHtml(e.message)}`);
+    }
+  }
+
   if (cmd) return send(env, chatId, t("unknown_cmd") + t("help"));
   return send(env, chatId, t("fallback"));
+}
+
+// ---------------------------------------------------------------------------
+// Обучение на образцах
+
+async function loadRefs(env) {
+  return (await env.STATE.get("refs", "json")) || [];
+}
+async function loadRules(env) {
+  return (await env.STATE.get("rules")) || "";
+}
+// что подмешать в идею ИИ: вкус из образцов + правила владельца
+async function tasteFor(env) {
+  const [refs, rules] = await Promise.all([loadRefs(env), loadRules(env)]);
+  return tasteText(tasteOf(refs), rules);
+}
+
+// запустить разбор образца в GitHub Actions (там yt-dlp скачает ролик и пришлёт его сюда, в /ref)
+export async function startLearn(env, origin, src) {
+  if (!env.GEMINI_API_KEY) throw new Error(tr(await getLang(env))("api_no_ai"));
+  if (!env.GH_DISPATCH_TOKEN || !env.GITHUB_REPO) throw new Error(tr(await getLang(env))("api_no_token"));
+  const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const refs = await loadRefs(env);
+  if (src.url && refs.some((r) => r.url === src.url && r.status !== "error")) throw new Error(tr(await getLang(env))("ref_dup"));
+  const resp = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${LEARN_FILE}/dispatches`, {
+    method: "POST",
+    headers: { ...ghHeaders(env), "content-type": "application/json" },
+    body: JSON.stringify({ ref: env.GITHUB_REF || "main", inputs: { ref: JSON.stringify({ id, ...src }), report_url: `${origin}/report` } }),
+  });
+  if (resp.status !== 204) throw new Error(`GitHub ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  refs.unshift({ id, url: src.url || "", kind: src.url ? "link" : "video", at: Date.now(), status: "wait" });
+  await env.STATE.put("refs", JSON.stringify(refs.slice(0, REF_MAX)));
+  return { id, count: refs.filter((r) => r.status === "ok").length };
+}
+
+// Actions прислали ролик-образец (или ошибку скачивания) → ИИ разбирает → запоминаем → пишем владельцу
+async function handleRef(request, env, url) {
+  const expected = await sha256hex(`report:${env.TELEGRAM_BOT_TOKEN}`);
+  if (request.headers.get("X-Report-Secret") !== expected) return new Response("forbidden", { status: 403 });
+  const id = url.searchParams.get("id") || "";
+  const lang = await getLang(env);
+  const t = tr(lang);
+  const finish = async (patch) => {
+    const refs = await loadRefs(env);
+    const i = refs.findIndex((r) => r.id === id);
+    if (i < 0) return null;
+    Object.assign(refs[i], patch);
+    await env.STATE.put("refs", JSON.stringify(refs));
+    return refs;
+  };
+  const err = url.searchParams.get("error");
+  if (err) {
+    await finish({ status: "error", error: err.slice(0, 200) });
+    await send(env, env.TELEGRAM_OWNER_ID, `${t("ref_fail")}: ${escapeHtml(err.slice(0, 200))}`);
+    return Response.json({ ok: true });
+  }
+  const body = await request.arrayBuffer();
+  if (!body.byteLength || body.byteLength > REF_VIDEO_MAX) return new Response("too big", { status: 413 });
+  let a;
+  try {
+    a = await aiRef(env, body, lang);
+  } catch (e) {
+    const msg = String((e && e.message) || e).slice(0, 200);
+    await finish({ status: "error", error: msg });
+    await send(env, env.TELEGRAM_OWNER_ID, `${t("ref_fail")}: ${escapeHtml(msg)}`);
+    return Response.json({ ok: false, error: msg });
+  }
+  const refs = await finish({ status: "ok", a });
+  const n = (refs || []).filter((r) => r.status === "ok").length;
+  await send(env, env.TELEGRAM_OWNER_ID, t("ref_done", escapeHtml(a.summary), refLine(a, t), n), {
+    reply_markup: { inline_keyboard: [[{ text: t("open_app"), web_app: { url: `${(env.WORKER_URL || url.origin).replace(/\/$/, "")}/app` } }]] },
+  });
+  return Response.json({ ok: true, a });
+}
+
+function refLine(a, t) {
+  const parts = [t("ref_layout_" + a.layout) || a.layout];
+  if (a.length) parts.push(`${a.length} ${t("sec_short")}`);
+  if (a.hook) parts.push(`«${escapeHtml(a.hook)}»`);
+  if (a.subtitles) parts.push(t("ref_subs"));
+  return parts.join(" · ");
 }
 
 async function addStreamers(env, chatId, logins, t = tr("ru")) {
@@ -1042,7 +1144,7 @@ async function handleApi(request, env, url) {
     }
     cards.sort((a, b) => (b.live - a.live) || a.display.localeCompare(b.display));
     const stats = (await env.STATE.get(`stats:${today()}`, "json")) || { runs: 0, clips: 0 };
-    return json({ streamers: cards, jobs: await loadJobs(env), stats, lang, ai: !!env.GEMINI_API_KEY });
+    return json({ streamers: cards, jobs: await loadJobs(env), stats, lang, ai: !!env.GEMINI_API_KEY, taste: tasteOf(await loadRefs(env)) });
   }
 
   if (path === "clips") {
@@ -1119,7 +1221,7 @@ async function handleApi(request, env, url) {
       const duration = Math.max(3, c.win[1] - c.win[0] - off);
       let idea;
       try {
-        idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang });
+        idea = await aiIdea(env, c, { video, duration, titleLang: (s && s.lang) || "en", uiLang: lang, taste: await tasteFor(env) });
       } catch (e) {
         console.error("ai", e && e.message);
         const limit = e && (e.status === 429 || /quota|rate|exhausted/i.test(e.message || ""));
@@ -1137,6 +1239,21 @@ async function handleApi(request, env, url) {
       }
       return { ok: true, ai };
     });
+  }
+
+  // обучение: образцы, «вкус», правила
+  if (path === "learn") {
+    if (request.method === "POST") {
+      if (typeof body.rules === "string") await env.STATE.put("rules", body.rules.replace(/\s+/g, " ").trim().slice(0, 600));
+      if (body.remove) await env.STATE.put("refs", JSON.stringify((await loadRefs(env)).filter((r) => r.id !== String(body.remove))));
+      if (body.url) {
+        const u = (String(body.url).match(REF_URL_RE) || [])[0];
+        if (!u) return json({ error: t("ref_bad_url") }, 400);
+        try { await startLearn(env, origin, { url: u }); } catch (e) { return json({ error: e.message }, 400); }
+      }
+    }
+    const refs = await loadRefs(env);
+    return json({ ok: true, refs, rules: await loadRules(env), taste: tasteOf(refs) });
   }
 
   // где вебка: ИИ смотрит кадр клипа; ответ (и «вебки нет») запоминается в клипе

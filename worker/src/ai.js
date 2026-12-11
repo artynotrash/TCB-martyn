@@ -22,7 +22,7 @@ export const AI_SCHEMA = {
   required: ["start", "end", "titles", "format", "pos", "what", "why"],
 };
 
-export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo }) {
+export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo, taste = "" }) {
   const tl = LANG_NAMES[titleLang] || "English";
   const ul = LANG_NAMES[uiLang] || "Russian";
   const ctx = [
@@ -51,6 +51,7 @@ export function aiPrompt(clip, { duration, titleLang, uiLang, hasVideo }) {
     "   'wide' only if it must stay 16:9.",
     "4. pos: where the title plate goes so it does not cover faces or important action: usually 'top'.",
     `5. what: one sentence in ${ul} about what happens. why: one short sentence in ${ul} on why this cut works.`,
+    taste ? "\n" + taste : "",
   ].join("\n");
 }
 
@@ -132,14 +133,14 @@ async function generate(env, parts, config = IDEA_CONFIG) {
 }
 
 // Идея для клипа. video — ArrayBuffer превью (или null: тогда только по тексту).
-export async function aiIdea(env, clip, { video, duration, titleLang, uiLang }) {
+export async function aiIdea(env, clip, { video, duration, titleLang, uiLang, taste }) {
   const parts = [];
   let file = null;
   if (video) {
     file = await uploadVideo(env, video);
     parts.push({ file_data: { mime_type: "video/mp4", file_uri: file.uri } });
   }
-  parts.push({ text: aiPrompt(clip, { duration, titleLang, uiLang, hasVideo: !!file }) });
+  parts.push({ text: aiPrompt(clip, { duration, titleLang, uiLang, hasVideo: !!file, taste }) });
   try {
     const { json, model } = await generate(env, parts);
     return { ...cleanIdea(json, duration), model, video: !!file };
@@ -191,4 +192,130 @@ export async function aiCam(env, jpeg) {
   const parts = [{ inline_data: { mime_type: "image/jpeg", data: b64(jpeg) } }, { text: CAM_PROMPT }];
   const { json } = await generate(env, parts, { responseMimeType: "application/json", responseSchema: CAM_SCHEMA, temperature: 0 });
   return cleanCam(json);
+}
+
+// ---------------------------------------------------------------------------
+// Обучение на образцах: владелец присылает ролики (TikTok, Shorts, своё видео),
+// ИИ разбирает каждый — раскладку, длину, заголовок, плашку, монтаж — и из всех образцов
+// складывается «вкус», который подмешивается в каждую идею.
+export const REF_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    layout: { type: "STRING", enum: ["split", "crop", "blur", "wide", "other"], description: "split = streamer webcam on top and game/screen below; crop = one 9:16 crop of the stream; blur = 16:9 picture over a blurred background; wide = horizontal" },
+    cam_share: { type: "NUMBER", description: "for split: share of the frame height taken by the webcam part on top (0-1), else 0" },
+    length: { type: "NUMBER", description: "video length, seconds" },
+    hook: { type: "STRING", description: "the on-screen hook title exactly as written (empty if none)" },
+    hook_case: { type: "STRING", enum: ["upper", "normal", "none"] },
+    plate: { type: "STRING", enum: ["white", "black", "color", "none"], description: "background box behind the hook title" },
+    text_color: { type: "STRING", enum: ["white", "black", "yellow", "other"] },
+    outline: { type: "STRING", enum: ["none", "thin", "thick"] },
+    position: { type: "STRING", enum: ["top", "middle", "bottom"], description: "where the hook title is" },
+    title_y: { type: "NUMBER", description: "vertical centre of the hook title, share of the frame height (0 top - 1 bottom)" },
+    subtitles: { type: "BOOLEAN", description: "spoken words are shown as captions" },
+    notes: { type: "STRING", description: "how it is edited: where it starts and ends, cuts, zooms, sound effects, pacing" },
+    summary: { type: "STRING", description: "what the video is and why it works, one sentence" },
+  },
+  required: ["layout", "length", "hook", "hook_case", "plate", "text_color", "outline", "position", "subtitles", "notes", "summary"],
+};
+
+export function refPrompt(uiLang) {
+  const ul = LANG_NAMES[uiLang] || "Russian";
+  return [
+    "This is a reference short-form video (TikTok / Shorts / Reels) that the owner of a Twitch clip channel likes",
+    "and wants their own clips to look like. Watch and listen to it and describe its editing style precisely:",
+    "the layout of the frame, length, the on-screen hook title (text, case, box, colour, outline, position),",
+    "whether spoken words are captioned, and how it is cut (start, end, pacing, zooms, sound effects).",
+    `Write notes and summary in ${ul}, short and concrete. Keep hook exactly as on screen.`,
+  ].join("\n");
+}
+
+const pick = (v, list, d) => (list.includes(v) ? v : d);
+export function cleanRef(raw) {
+  const r = raw || {};
+  const n = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : d);
+  return {
+    layout: pick(r.layout, ["split", "crop", "blur", "wide", "other"], "other"),
+    cam_share: Math.round(n(r.cam_share, 0, 1, 0) * 100) / 100,
+    length: Math.round(n(r.length, 0, 600, 0)),
+    hook: String(r.hook || "").replace(/\s+/g, " ").trim().slice(0, 120),
+    hook_case: pick(r.hook_case, ["upper", "normal", "none"], "none"),
+    plate: pick(r.plate, ["white", "black", "color", "none"], "none"),
+    text_color: pick(r.text_color, ["white", "black", "yellow", "other"], "white"),
+    outline: pick(r.outline, ["none", "thin", "thick"], "none"),
+    position: pick(r.position, ["top", "middle", "bottom"], "top"),
+    title_y: Math.round(n(r.title_y, 0, 1, -1) * 100) / 100,
+    subtitles: !!r.subtitles,
+    notes: String(r.notes || "").slice(0, 400),
+    summary: String(r.summary || "").slice(0, 300),
+  };
+}
+
+export async function aiRef(env, video, uiLang) {
+  const file = await uploadVideo(env, video);
+  try {
+    const parts = [{ file_data: { mime_type: "video/mp4", file_uri: file.uri } }, { text: refPrompt(uiLang) }];
+    const { json } = await generate(env, parts, { responseMimeType: "application/json", responseSchema: REF_SCHEMA, temperature: 0.2, mediaResolution: "MEDIA_RESOLUTION_LOW" });
+    return cleanRef(json);
+  } finally {
+    await fetch(`${API}/v1beta/${file.name}`, { method: "DELETE", headers: { "x-goog-api-key": env.GEMINI_API_KEY } }).catch(() => {});
+  }
+}
+
+function most(list) {
+  const c = {};
+  let best = null;
+  for (const v of list) { c[v] = (c[v] || 0) + 1; if (best === null || c[v] > c[best]) best = v; }
+  return { v: best, n: best === null ? 0 : c[best], counts: c };
+}
+function median(list) {
+  const a = list.filter((x) => x > 0).sort((x, y) => x - y);
+  return a.length ? a[Math.floor((a.length - 1) / 2)] : 0;
+}
+
+// все разобранные образцы → «вкус» владельца (что чаще всего)
+export function tasteOf(refs) {
+  const ok = (refs || []).filter((r) => r.status === "ok" && r.a).map((r) => r.a);
+  if (!ok.length) return null;
+  const layout = most(ok.map((a) => a.layout));
+  const split = ok.filter((a) => a.layout === "split" && a.cam_share > 0.1);
+  const withHook = ok.filter((a) => a.hook);
+  const ys = withHook.map((a) => a.title_y).filter((y) => y >= 0);
+  return {
+    n: ok.length,
+    layouts: layout.counts,
+    layout: layout.v,
+    cam_share: split.length ? median(split.map((a) => a.cam_share)) : 0,
+    length: median(ok.map((a) => a.length)),
+    min: Math.min(...ok.map((a) => a.length || 999)),
+    max: Math.max(...ok.map((a) => a.length || 0)),
+    hooks: withHook.map((a) => a.hook).slice(0, 8),
+    upper: withHook.length ? most(withHook.map((a) => a.hook_case)).v === "upper" : false,
+    plate: withHook.length ? most(withHook.map((a) => a.plate)).v : "none",
+    text_color: withHook.length ? most(withHook.map((a) => a.text_color)).v : "white",
+    outline: withHook.length ? most(withHook.map((a) => a.outline)).v : "none",
+    position: withHook.length ? most(withHook.map((a) => a.position)).v : "top",
+    title_y: ys.length ? median(ys.map((y) => y + 0.0001)) : 0,
+    subtitles: ok.filter((a) => a.subtitles).length * 2 > ok.length,
+    notes: ok.map((a) => a.notes).filter(Boolean).slice(0, 5),
+  };
+}
+
+// «вкус» и правила владельца → текст для ИИ
+export function tasteText(taste, rules) {
+  const out = [];
+  if (taste) {
+    out.push(`The owner taught you with ${taste.n} reference short(s) they like. Make this clip match their style:`);
+    out.push(`- layouts in the references: ${Object.entries(taste.layouts).map(([k, v]) => `${k} ×${v}`).join(", ")}` +
+      (taste.layout === "split" ? " → prefer 'split' whenever the streamer has a webcam overlay" : ""));
+    if (taste.length) out.push(`- typical length ~${taste.length} s (references ${taste.min}–${taste.max} s); cut to a similar length`);
+    if (taste.hooks.length) {
+      out.push(`- hook titles they like (copy the tone, length, wording style${taste.upper ? ", ALL CAPS" : ""} and emoji use, not the words):`);
+      for (const h of taste.hooks) out.push(`  • ${h}`);
+    }
+    if (taste.upper) out.push("- write the titles in ALL CAPS");
+    out.push(`- title position in the references: ${taste.position}`);
+    if (taste.notes.length) out.push(`- editing notes: ${taste.notes.join(" | ")}`);
+  }
+  if (rules) out.push(`The owner's own rules (follow them): ${rules}`);
+  return out.join("\n");
 }
