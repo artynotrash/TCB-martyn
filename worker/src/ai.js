@@ -266,6 +266,59 @@ export async function aiIdea(env, clip, { video, duration, titleLang, uiLang, ta
 }
 
 // ---------------------------------------------------------------------------
+// ✨ у поля «Текст»: только 3 варианта текста для плашки по содержимому выбранного куска (без монтажа)
+export const TITLES_SCHEMA = {
+  type: "OBJECT",
+  properties: { titles: { type: "ARRAY", items: { type: "STRING" }, description: "3 different on-screen texts, best first" } },
+  required: ["titles"],
+};
+
+export function titlesPrompt(clip, { from, to, titleLang, hasVideo, taste = "", words = null, current = "" }) {
+  const tl = LANG_NAMES[titleLang] || "English";
+  const inside = (words || []).filter((w) => w[1] > from && w[0] < to);
+  const ctx = [
+    `Streamer: ${clip.display || clip.login}.`,
+    clip.stream_title ? `Stream title: "${clip.stream_title}".` : "",
+    clip.title ? `Viewer clip title: "${clip.title}".` : "",
+    clip.why ? `Why the bot picked it: ${clip.why}.` : "",
+  ].filter(Boolean).join("\n");
+  return [
+    "You write on-screen text for short vertical clips (TikTok, YouTube Shorts, Reels) cut from Twitch streams.",
+    hasVideo
+      ? `Watch and listen to this video. The short is ONLY the part from ${from.toFixed(1)} s to ${to.toFixed(1)} s — write about that part.`
+      : `You only have text about the short (no video).`,
+    ctx,
+    inside.length ? `\nSpeech in the short (seconds):\n${transcriptText(inside)}` : "",
+    current ? `The owner's current text (write different ones): "${current}".` : "",
+    "",
+    `Write 3 different texts for the plate on the video, in ${tl}:`,
+    "- max 55 characters, no hashtags, no quotes around them, at most one emoji;",
+    "- based on what actually happens and is said in the short; make people curious without spoiling the ending;",
+    "- 3 different angles: e.g. a hook question, the streamer's reaction / a quote, a funny caption. Best one first;",
+    "- sound like a real clip channel, not clickbait spam.",
+    taste ? "\n" + taste : "",
+  ].join("\n");
+}
+
+const TITLES_CONFIG = { responseMimeType: "application/json", responseSchema: TITLES_SCHEMA, temperature: 1.0, mediaResolution: "MEDIA_RESOLUTION_LOW" };
+
+export async function aiTitles(env, clip, { video, from, to, titleLang, taste, words, current }) {
+  const parts = [];
+  let file = null;
+  if (video) {
+    file = await uploadVideo(env, video);
+    parts.push({ file_data: { mime_type: "video/mp4", file_uri: file.uri } });
+  }
+  parts.push({ text: titlesPrompt(clip, { from, to, titleLang, hasVideo: !!file, taste, words, current }) });
+  try {
+    const { json } = await generate(env, parts, TITLES_CONFIG);
+    return cleanIdea({ titles: json && json.titles }, 9999).titles;
+  } finally {
+    if (file) await fetch(`${API}/v1beta/${file.name}`, { method: "DELETE", headers: { "x-goog-api-key": env.GEMINI_API_KEY } }).catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Где вебка стримера: ИИ смотрит кадр клипа (постер) и обводит вебку рамкой.
 export const CAM_SCHEMA = {
   type: "OBJECT",

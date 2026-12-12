@@ -27,7 +27,7 @@
 
 import { APP_HTML } from "./app.js";
 import { tr, UI_LANGS } from "./i18n.js";
-import { aiCam, aiIdea, aiRef, tasteOf, tasteText } from "./ai.js";
+import { aiCam, aiIdea, aiRef, aiTitles, tasteOf, tasteText } from "./ai.js";
 
 export const DEFAULT_SETTINGS = {
   min_len: 15, // секунд
@@ -1331,6 +1331,34 @@ async function handleApi(request, env, url) {
         await env.STATE.put("clips", JSON.stringify(fresh));
       }
       return { ok: true, ai };
+    });
+  }
+
+  // ✨ у поля «Текст»: 3 варианта текста по выбранному куску (start/end — время записи стрима)
+  if (path === "ai-titles") {
+    if (!env.GEMINI_API_KEY) return json({ error: t("api_no_ai") }, 400);
+    const c = (await loadClips(env)).find((x) => x.id === String(body.id));
+    if (!c) return json({ error: t("api_no_clip") }, 404);
+    const s = streamers[c.login] && streamers[c.login].settings;
+    return keepAlive(async () => {
+      const video = c.pv ? await env.STATE.get(`media:v:${c.id}`, "arrayBuffer") : null;
+      const off = video ? c.pv_off || 0 : 0;
+      const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+      const a = Math.max(c.win[0], Math.min(c.win[1], num(body.start, c.sel[0])));
+      const b = Math.max(a + 1, Math.min(c.win[1], num(body.end, c.sel[1])));
+      try {
+        const w = c.pw ? await env.STATE.get(`media:w:${c.id}`, "json") : null;
+        const words = Array.isArray(w) ? w.map(([x, y, z]) => [x - off, y - off, String(z)]) : null;
+        const titles = await aiTitles(env, c, {
+          video, from: Math.max(0, a - c.win[0] - off), to: Math.max(1, b - c.win[0] - off),
+          titleLang: (s && s.lang) || "en", taste: await tasteFor(env), words, current: String(body.current || "").slice(0, 70),
+        });
+        if (!titles.length) return { error: t("api_ai_fail") };
+        return { ok: true, titles };
+      } catch (e) {
+        console.error("ai-titles", e && e.message);
+        return { error: aiError(e, t) };
+      }
     });
   }
 

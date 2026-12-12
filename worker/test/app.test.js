@@ -688,3 +688,32 @@ test("clips can be removed in bulk, with their video, poster and words", async (
   assert.equal(await env.STATE.get("media:w:job50003"), null);
   assert.equal(await env.STATE.get("media:p:job50002"), "x");
 });
+
+test("AI titles: 3 texts for the chosen part, prompt has its times and the current text", async () => {
+  const { env, api } = setup();
+  assert.equal((await api("ai-titles", { id: "job12301" })).status, 400, "без ключа — понятная ошибка");
+  env.GEMINI_API_KEY = "gk";
+  const secret = await sha256hex(`report:${BOT}`);
+  await worker.fetch(new Request("https://w.example/clip", {
+    method: "POST", headers: { "X-Report-Secret": secret }, body: JSON.stringify({
+      id: "job12301", login: "lacy", display: "Lacy", video_id: "1", vod: true, win: [1000, 1060], sel: [1015, 1045], stream_title: "VEGAS" }) }), env, {});
+  const prev = globalThis.fetch, g = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.includes("googleapis")) return prev(url, init);
+    g.push({ u, init });
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ titles: ["Он не поверил #fyp", "«Да ладно»", "", "Третий", "Четвёртый"] }) }] } }] });
+  };
+  try {
+    const r = await api("ai-titles", { id: "job12301", start: 1010, end: 1030, current: "старый" });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.titles, ["Он не поверил", "Да ладно", "Третий"]);
+    const sent = JSON.parse(g[0].init.body);
+    assert.equal(sent.generationConfig.responseSchema.required[0], "titles");
+    assert.match(sent.contents[0].parts[0].text, /старый/);
+    assert.match(sent.contents[0].parts[0].text, /VEGAS/);
+    assert.equal((await api("clips")).data.clips[0].ai, undefined, "монтаж не трогается");
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
