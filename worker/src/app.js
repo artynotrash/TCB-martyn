@@ -184,6 +184,14 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tags{position:absolute;left:8px;top:8px;display:flex;gap:6px}
 .dur{position:absolute;right:8px;bottom:8px}
 .stage{display:flex;justify-content:center}
+.edhd{margin:-12px 0 -6px;gap:10px}
+.edhd .sq{width:34px;height:34px;border-radius:10px}
+.edhd .name{font-size:17px;line-height:1.15}
+.edhd .meta{font-size:12px}
+.edhd .thb{width:28px;height:28px}
+.edhd .thb i{transform:scale(.85)}
+.edhd .lang{padding:2px;border-radius:10px}
+.edhd .lang button{width:34px;height:24px;border-radius:8px;font-size:11px}
 .edtop{position:sticky;top:0;z-index:4;display:flex;flex-direction:column;gap:12px;margin:-10px -16px 0;padding:10px 16px 8px;background:var(--tabbg);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
 .vp{position:relative;overflow:hidden;border-radius:16px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5),0 0 0 1px rgba(var(--q),.2)}
 .vp .media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
@@ -234,6 +242,10 @@ input[type=range]:disabled{opacity:.35}
 .txt{display:flex;align-items:center;gap:8px;border-radius:14px;padding:0 6px 0 14px;height:52px;border:1px solid rgba(var(--fg),.1);background:rgba(var(--fg),.04)}
 .txt input{flex:1;background:none;border:0;outline:none;color:var(--ink);font:inherit;font-size:16px}
 .txt input::placeholder{color:#7d7a8c}
+.aitb{width:36px;height:36px;border-radius:12px;border:0;flex:none;display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--a1),var(--a3));color:var(--on);box-shadow:0 4px 14px rgba(var(--q),.35)}
+.aitb.busy{animation:ttp 1.2s ease-in-out infinite}
+@keyframes ttp{50%{opacity:.45}}
+.aitb svg{width:18px;height:18px}
 .sws{display:flex;gap:10px;flex-wrap:wrap}
 .sw{width:40px;height:40px;border-radius:50%;border:2px solid rgba(var(--fg),.12);display:flex;align-items:center;justify-content:center;padding:0;flex:none}
 .sw.on{border-color:#fff;box-shadow:0 0 0 3px rgba(var(--q),.6)}
@@ -297,7 +309,7 @@ var TX = {
     splitNoCam: "Вебку сам не нашёл — поставьте её вручную в верхней части.", splitFound: "Вебку нашёл автоматически.", splitAiFound: "Вебку нашёл ИИ.", splitAiNone: "ИИ не увидел вебку в кадре — поставьте её пальцем.", camFind: "Найти вебку (ИИ)", camWait: "ИИ ищет вебку…", splitReset: "Сбросить", splitCamH: "Высота вебки",
     theme: "Цвет интерфейса", mode: "День / ночь", cutT: "Вырезать кусок", cutEnd: "конец", cutUndo: "вернуть", cutHint: "Начало вырезки отмечено. Перемотайте к концу паузы и нажмите ✂ ещё раз", cutDone: function (x) { return "Вырезал " + x + " с"; }, cutShort: "Слишком коротко — отметьте кусок подлиннее", cutBack: "Вернул кусок", size: "Размер", shift: "Сдвиг", center: "По центру", bauto: "🎯 Центр внимания", bautoHint: "Человек всегда посередине: на каждой смене кадра картинка сразу сдвигается к нему (край видео на экран не выходит). Двигаете сами — выключается.", bautoZoom: "Чтобы двигать картинку, сделайте её крупнее 100 %.", dragHint: "двигайте пальцем, щипок — размер",
     frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
-    text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
+    ttBtn: "ИИ: 3 варианта текста", ttWait: "ИИ смотрит клип и придумывает текст… обычно 10–20 с", text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
     buildStarted: "Собираю. Готовый клип придёт в чат через 2–5 минут", noVod: "Записи этого стрима больше нет — собрать клип нельзя, только посмотреть в чате.",
     removeClip: "Убрать из списка", removeClipAgain: "Нажмите ещё раз — уберу", clipRemoved: "Убрал из списка",
@@ -350,7 +362,7 @@ var TX = {
     splitNoCam: "Couldn't find the webcam automatically — place it by hand in the top part.", splitFound: "Webcam found automatically.", splitAiFound: "Webcam found by AI.", splitAiNone: "AI saw no webcam in the frame — place it with your finger.", camFind: "Find webcam (AI)", camWait: "AI is looking for the webcam…", splitReset: "Reset", splitCamH: "Webcam height",
     theme: "Interface color", mode: "Day / night", cutT: "Cut a piece", cutEnd: "end", cutUndo: "restore", cutHint: "Cut start marked. Move to the end of the pause and tap ✂ again", cutDone: function (x) { return "Cut " + x + " s"; }, cutShort: "Too short — mark a longer piece", cutBack: "Piece restored", size: "Size", shift: "Shift", center: "Center", bauto: "🎯 Focus on people", bautoHint: "The person stays in the middle: at every camera switch the picture moves to them at once (the video edge never shows). Moving it yourself turns this off.", bautoZoom: "Make the picture larger than 100% so it can move.", dragHint: "drag to move, pinch to resize",
     frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
-    text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
+    ttBtn: "AI: 3 text ideas", ttWait: "AI is watching the clip and writing… usually 10–20 s", text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
     build: "Build clip", building: "Building…", buildAgain: "Build again",
     buildStarted: "Building. The clip will arrive in the bot chat in 2–5 minutes", noVod: "This stream's recording is gone — the clip can't be built, only watched in the chat.",
     removeClip: "Remove from the list", removeClipAgain: "Tap again to remove", clipRemoved: "Removed from the list",
@@ -1007,7 +1019,7 @@ function stageHtml(c, ed, maxW, maxH, main) {
     "</div>";
 }
 // высота видео в редакторе: не больше трети экрана, чтобы под закреплённым клипом оставалось место для настроек
-function edMaxH() { return Math.round(Math.min(360, Math.max(180, window.innerHeight * 0.32))); }
+function edMaxH() { return Math.round(Math.min(380, Math.max(180, window.innerHeight * 0.37))); }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
 // Дорожка звука из превью: громкость кусочками (≈ 0,15 с), считается в телефоне один раз и запоминается
@@ -1117,8 +1129,8 @@ function viewEditor() {
   var pct = function (v) { return Math.max(0, Math.min(100, (v - w0) / span * 100)).toFixed(2); };
   var extB = Math.max(0, Math.round(w0 - ed.start)), extA = Math.max(0, Math.round(ed.end - c.win[1]));
   var busy = buildJob(c.id);
-  var h = '<div class="row"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
-    '<span class="col"><span class="name" style="font-size:20px">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
+  var h = '<div class="row edhd"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
+    '<span class="col"><span class="name">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
   // видео, шкала, звук и таймер прилипают к верху экрана: листаешь настройки — клип всё время на виду
   if (!c.vod) return h + '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>" + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
   h += '<div class="edtop"><div class="stage">' + stageHtml(c, ed, stageW(), edMaxH(), true) + "</div>";
@@ -1177,7 +1189,9 @@ function viewEditor() {
     '<button class="chip" style="height:36px;display:flex;align-items:center;gap:6px;padding:0 12px" data-act="style">' + I.brush + t("style") + "</button></div>" +
     '<div class="txt"><input id="ptext" maxlength="70" value="' + esc(ed.text) + '" placeholder="' + esc(t("textPh")) + '" enterkeyhint="done">' +
     (c.quote ? '<button class="chip" style="height:36px;display:flex;align-items:center;gap:4px;padding:0 10px" aria-label="' + t("quote") + '" data-act="quote">' + I.quote + "</button>" : "") +
-    "</div></section>";
+    // ✨ — ИИ предложит 3 варианта текста по содержимому выбранного куска
+    (S.aiOn ? '<button class="aitb' + (S.pending["tt:" + c.id] ? " busy" : "") + '" aria-label="' + t("ttBtn") + '" data-act="ai-text"' + (S.pending["tt:" + c.id] ? " disabled" : "") + ">" + I.spark + "</button>" : "") +
+    "</div>" + ttHtml(c, ed) + "</section>";
   h += '<button class="btn ' + (busy ? "ok" : "pri") + '" style="height:54px;border-radius:16px;font-size:16px" data-act="build"' + (busy ? " disabled" : "") + ">" +
     I.wand + (busy ? t("building") : c.built ? t("buildAgain") : t("build")) + "</button>";
   return h + removeClipBtn();
@@ -1651,6 +1665,28 @@ function applyAndShow(c, a, auto) {
   var v = document.getElementById("vid");
   if (v) { try { v.currentTime = Math.max(0, ed.start - c.win[0] - (c.pv_off || 0)); } catch (e) {} }
 }
+// варианты текста от ✨ (живут, пока открыт этот клип)
+function ttHtml(c, ed) {
+  if (S.pending["tt:" + c.id]) return '<span class="meta" style="white-space:normal">' + I.spark + " " + t("ttWait") + "</span>";
+  var tt = S.tt && S.tt.id === c.id ? S.tt.titles : null;
+  if (!tt || !tt.length) return "";
+  return '<div class="aitl">' + tt.map(function (x, i) {
+    return '<button class="aiti' + (ed.text === x ? " on" : "") + '" data-act="tt-pick" data-v="' + i + '">' + esc(x) + "</button>";
+  }).join("") + "</div>";
+}
+function askTitles(c) {
+  var key = "tt:" + c.id, ed = S.ed;
+  if (S.pending[key] || !ed) return;
+  S.pending[key] = 1;
+  haptic(); render();
+  api("ai-titles", { id: c.id, start: ed.start, end: ed.end, current: ed.text }).then(function (d) {
+    delete S.pending[key];
+    if (d.error) throw new Error(d.error);
+    S.tt = { id: c.id, titles: d.titles || [] };
+    render();
+  }).catch(function (e) { delete S.pending[key]; render(); fail(e); });
+}
+
 function askAi(c, mode) {
   var key = "ai:" + c.id;
   if (S.pending[key]) return;
@@ -2262,6 +2298,8 @@ function onClick(e) {
     if (act === "ai-apply") { haptic(); applyAndShow(c, c.ai, false); return; }
     if (act === "ai-skips") { ed.skipOff = !ed.skipOff; saveEd(); haptic(); render(); return; }
     if (act === "ai-undo") { if (S.aiUndo && S.aiUndo.id === c.id) { S.ed = S.aiUndo.ed; S.aiUndo = null; S.aiDone = null; saveEd(); haptic(); render(); } return; }
+    if (act === "ai-text") { askTitles(c); return; }
+    if (act === "tt-pick") { ed.text = (S.tt && S.tt.titles[Number(el.dataset.v)]) || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "ai-title") { ed.text = c.ai.titles[Number(el.dataset.v)] || ed.text; haptic(); saveEd(); render(); return; }
     if (act === "shape-reset") {
       Object.keys(SHAPE).forEach(function (k) { ed.style[k] = SHAPE[k][2]; });
