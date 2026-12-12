@@ -1171,7 +1171,9 @@ function viewEditor() {
     h += camBusy ? '<div class="aiwait"><span class="spin"></span>' + t("camWait") + "</div>"
       : '<span class="meta" style="white-space:normal;line-height:1.4">' + camMsg + " " + t("splitHint") + "</span>";
     h += '<div class="row" style="gap:8px">' + (S.aiOn && c.pp ? '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="cam-find"' + (camBusy ? " disabled" : "") + ">" + I.spark + t("camFind") + "</button>" : "") +
-      '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="split-reset">' + t("splitReset") + "</button></div>";
+      '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="split-reset">' + t("splitReset") + "</button></div>" +
+      // временно: цифры рамок — по скриншоту видно, где ломается
+      '<span class="meta" id="spdbg" style="white-space:normal;font-size:10px;opacity:.6;font-family:ui-monospace,monospace"></span>';
   }
   if (ed.format === "blur") {
     var zp = Math.round(ed.zoom * 100), bp = Math.round(ed.bx * 100);
@@ -1787,7 +1789,20 @@ function snapCam(c, cam) {
     im.src = url;
   });
 }
-function srcDims(c) { return c.src && c.src[0] && c.src[1] ? c.src : [1920, 1080]; }
+// размеры кадра: из записи стрима; если у превью другие пропорции (вертикальный IRL-стрим и т. п.) — берём превью,
+// иначе рамки считаются в одном кадре, а рисуются в другом
+function srcDims(c) {
+  var d = c.src && c.src[0] && c.src[1] ? c.src : [1920, 1080];
+  if (c.vd && Math.abs(c.vd[0] / c.vd[1] - d[0] / d[1]) > 0.03) return c.vd;
+  return d;
+}
+// кусок кадра → место на холсте; кусок не выходит за кадр (иначе Safari на iPhone не рисует ничего)
+function drawPart(x, src, vw, vh, box, hf, dx, dy, dw, dh) {
+  var sx = box[0] * vw, sy = box[1] * vh, sw = box[2] * vw, sh = hf * vh;
+  var x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(vw, sx + sw), y1 = Math.min(vh, sy + sh);
+  if (x1 - x0 < 1 || y1 - y0 < 1) return;
+  x.drawImage(src, x0, y0, x1 - x0, y1 - y0, dx + (x0 - sx) / sw * dw, dy + (y0 - sy) / sh * dh, (x1 - x0) / sw * dw, (y1 - y0) / sh * dh);
+}
 function regionAspect(r, part) { return 1080 / (1920 * (part === "cam" ? r : 1 - r)); }
 // поправить область, чтобы она была внутри кадра; → высота в долях кадра
 function fitBox(box, aspect, sw, sh) {
@@ -1842,7 +1857,10 @@ function drawSplit() {
   var cv = document.getElementById("cv"), c = clipById(S.edit), ed = S.ed;
   if (!cv || !c || !ed || ed.format !== "split") return;
   var v = document.getElementById("vid"), src = null, vw = 0, vh = 0;
-  if (v && v.readyState >= 2 && v.videoWidth) { src = v; vw = v.videoWidth; vh = v.videoHeight; }
+  if (v && v.readyState >= 2 && v.videoWidth) {
+    src = v; vw = v.videoWidth; vh = v.videoHeight;
+    if (!c.vd || c.vd[0] !== vw || c.vd[1] !== vh) { var was = srcDims(c); c.vd = [vw, vh]; var now = srcDims(c); if (was[0] / was[1] !== now[0] / now[1]) ed.split = null; }
+  }
   else {
     var url = imgUrl(c);
     if (url) {
@@ -1859,8 +1877,11 @@ function drawSplit() {
   if (!src) return;
   var sp = splitOf(c, ed), d = srcDims(c), top = Math.round(H * sp.r);
   var hc = fitBox(sp.cam, regionAspect(sp.r, "cam"), d[0], d[1]), hg = fitBox(sp.game, regionAspect(sp.r, "game"), d[0], d[1]);
-  x.drawImage(src, sp.cam[0] * vw, sp.cam[1] * vh, sp.cam[2] * vw, hc * vh, 0, 0, W, top);
-  x.drawImage(src, sp.game[0] * vw, sp.game[1] * vh, sp.game[2] * vw, hg * vh, 0, top, W, H - top);
+  drawPart(x, src, vw, vh, sp.cam, hc, 0, 0, W, top);
+  drawPart(x, src, vw, vh, sp.game, hg, 0, top, W, H - top);
+  var dg = document.getElementById("spdbg");
+  if (dg) dg.textContent = "r " + sp.r.toFixed(2) + " · cam " + sp.cam.map(function (q) { return q.toFixed(2); }).join(",") + " · game " + sp.game.map(function (q) { return q.toFixed(2); }).join(",") +
+    " · " + (src === v ? "video" : "img") + " " + vw + "×" + vh + " · src " + d.join("×") + " · cv " + cv.width + "×" + cv.height + " / " + W + "×" + H;
 }
 // шов сдвинули: берём кусок внутри прежней рамки (не захватываем лишнее вокруг вебки)
 function inscribe(box0, a0, a1, d) {
