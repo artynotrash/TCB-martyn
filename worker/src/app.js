@@ -177,6 +177,16 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tl .sk{position:absolute;top:0;bottom:0;z-index:1;background:repeating-linear-gradient(135deg,rgba(11,10,15,.85) 0 3px,rgba(255,77,94,.55) 3px 6px)}
 .tl .sel{position:absolute;top:0;bottom:0;border-radius:8px;background:linear-gradient(180deg,rgba(169,116,255,.45),rgba(138,75,255,.25));border:2px solid #b38cff;box-shadow:0 0 16px rgba(138,75,255,.5)}
 .tlx{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.tl{height:44px;touch-action:pan-y}
+.tl .sel{cursor:grab}
+.tl .hd{position:absolute;top:0;bottom:0;width:16px;margin-left:-8px;z-index:3;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.tl .hd::after{content:"";width:6px;height:22px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px #8a4bff,0 2px 8px rgba(0,0,0,.5)}
+.tl.drag .sel{box-shadow:0 0 22px rgba(169,116,255,.8)}
+.trims{display:flex;gap:8px}
+.trims .tg{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
+.trims .tg span{flex:1;font-size:12px;color:var(--mute);line-height:1.2}
+.trims .tg span b{display:block;color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
+.trims button{width:38px;height:32px;border-radius:9px;font-size:12px;font-weight:600;flex-shrink:0}
 .trim{display:flex;align-items:center;gap:8px}
 .trim .t{flex:1;display:flex;flex-direction:column}
 .trim .t b{font-size:17px;font-variant-numeric:tabular-nums}
@@ -936,6 +946,15 @@ function stageHtml(c, ed, maxW, maxH, main) {
 }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
+function tlLabel(c, ed) {
+  var w0 = c.win[0], extB = Math.max(0, Math.round(w0 - ed.start));
+  return (extB ? "−" + mmss(extB) : mmss(ed.start - w0)) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start - skipSum(ed)) + " " + t("sec");
+}
+function trimMini(label, val, which) {
+  return '<div class="tg"><span>' + label + '<b id="tv-' + which + '">' + mmss(val) + "</b></span>" +
+    '<button class="ghost" data-act="trim" data-w="' + which + '" data-d="-1">' + t("earlier") + "</button>" +
+    '<button class="ghost" data-act="trim" data-w="' + which + '" data-d="1">' + t("later") + "</button></div>";
+}
 function trimRow(label, val, which) {
   return '<div class="trim"><span class="t"><span class="lbl">' + label + "</span><b>" + mmss(val) + "</b></span>" +
     '<button class="ghost" data-act="trim" data-w="' + which + '" data-d="-1">' + t("earlier") + "</button>" +
@@ -955,11 +974,15 @@ function viewEditor() {
   if (!c.vod) return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
   // шкала фрагмента: выбранный кусок, найденный момент, где сейчас видео; нажатие — перемотка
   h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="tl" id="tl" data-act="seek"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
-    '<span class="sel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' +
+    '<span class="sel" id="tlsel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' +
+    '<span class="hd" id="hd-start" style="left:' + pct(ed.start) + '%"></span><span class="hd" id="hd-end" style="left:' + pct(ed.end) + '%"></span>' +
     edSkips(ed).map(function (p) { return '<span class="sk" style="left:' + pct(p[0]) + "%;width:" + (pct(p[1]) - pct(p[0])) + '%"></span>'; }).join("") +
     (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
-    '<div class="tlx"><span>0:00</span><b style="color:var(--acc)">' + (extB ? "−" + mmss(extB) : mmss(ed.start - w0)) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start - skipSum(ed)) + " " + t("sec") +
+    '<div class="tlx"><span>0:00</span><b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) +
     "</b><span>" + mmss(span) + "</span></div>" +
+    // обрезка: края выделения на шкале тянутся пальцем, а здесь — точно по секунде
+    '<div class="trims">' + trimMini(t("start"), ed.start - w0, "start") + trimMini(t("end"), ed.end - w0, "end") + "</div>" +
+    (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="chip sm" style="align-self:flex-start" data-act="trim-reset">' + t("reset") + "</button>" : "") +
     (extB || extA ? '<span class="meta" style="white-space:normal;line-height:1.4">➕ ' + t("extNote", (extB ? "+" + extB + " " + t("sec") + " " + t("extBefore") : "") + (extB && extA ? ", " : "") + (extA ? "+" + extA + " " + t("extAfter") : "")) + "</span>" : "") +
     "</div>";
   h += aiCard(c);
@@ -997,10 +1020,6 @@ function viewEditor() {
     '<div class="txt"><input id="ptext" maxlength="70" value="' + esc(ed.text) + '" placeholder="' + esc(t("textPh")) + '" enterkeyhint="done">' +
     (c.quote ? '<button class="chip" style="height:36px;display:flex;align-items:center;gap:4px;padding:0 10px" aria-label="' + t("quote") + '" data-act="quote">' + I.quote + "</button>" : "") +
     "</div></section>";
-  // обрезка ±1 с
-  h += '<section class="card pad">' + trimRow(t("start"), ed.start - w0, "start") + trimRow(t("end"), ed.end - w0, "end") +
-    (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="btn ghost" style="height:38px;font-size:13px" data-act="trim-reset">' + t("reset") + "</button>" : "") +
-    "</section>";
   h += '<button class="btn ' + (busy ? "ok" : "pri") + '" style="height:54px;border-radius:16px;font-size:16px" data-act="build"' + (busy ? " disabled" : "") + ">" +
     I.wand + (busy ? t("building") : c.built ? t("buildAgain") : t("build")) + "</button>";
   return h + removeClipBtn();
@@ -1707,6 +1726,50 @@ function gestureStart() {
   var a = touches[ids[0]], b = touches[ids[1]];
   gesture = { x: b ? (a.x + b.x) / 2 : a.x, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, zoom: S.ed.zoom, bx: S.ed.bauto ? bxAt(c0(), S.ed, curVt()) : S.ed.bx };
 }
+// Края выделения на шкале: взяли палец рядом с краем — тянем его (кадр на краю виден в превью)
+var tlDrag = null;
+root.addEventListener("pointerdown", function (e) {
+  var tl = e.target.closest && e.target.closest("#tl"), c = clipById(S.edit);
+  if (!tl || !c || !S.ed) return;
+  var r = tl.getBoundingClientRect(), span = c.win[1] - c.win[0];
+  var px = function (v) { return r.left + (v - c.win[0]) / span * r.width; };
+  var ds = Math.abs(e.clientX - px(S.ed.start)), de = Math.abs(e.clientX - px(S.ed.end));
+  if (Math.min(ds, de) > 28) { tlDrag = null; return; }  // далеко от краёв — это перемотка
+  tlDrag = { w: ds <= de ? "start" : "end", x: e.clientX, moved: false, r: r };
+  if (ds === de) tlDrag.w = e.clientX < px(S.ed.start) ? "start" : "end";
+  try { tl.setPointerCapture(e.pointerId); } catch (er) {}
+  var v = document.getElementById("vid"); if (v) v.pause();
+});
+root.addEventListener("pointermove", function (e) {
+  if (!tlDrag || !S.ed) return;
+  var c = clipById(S.edit), ed = S.ed;
+  if (!c) return;
+  if (!tlDrag.moved && Math.abs(e.clientX - tlDrag.x) < 3) return;
+  tlDrag.moved = true;
+  var r = tlDrag.r, L = lims(c);
+  var v = c.win[0] + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (c.win[1] - c.win[0]);
+  v = Math.round(v * 10) / 10;
+  if (tlDrag.w === "start") ed.start = Math.max(L[0], Math.min(ed.end - 3, v));
+  else ed.end = Math.min(L[1], Math.max(ed.start + 3, v));
+  var pc = function (x) { return ((x - c.win[0]) / (c.win[1] - c.win[0]) * 100).toFixed(2) + "%"; };
+  var sel = document.getElementById("tlsel");
+  if (sel) { sel.style.left = pc(ed.start); sel.style.width = ((ed.end - ed.start) / (c.win[1] - c.win[0]) * 100).toFixed(2) + "%"; }
+  var hs = document.getElementById("hd-start"), he = document.getElementById("hd-end");
+  if (hs) hs.style.left = pc(ed.start); if (he) he.style.left = pc(ed.end);
+  var lab = document.getElementById("tllab"); if (lab) lab.textContent = tlLabel(c, ed);
+  var tv = document.getElementById("tv-" + tlDrag.w); if (tv) tv.textContent = mmss((tlDrag.w === "start" ? ed.start : ed.end) - c.win[0]);
+  document.getElementById("tl").classList.add("drag");
+  seekTo(tlDrag.w === "start" ? ed.start - c.win[0] : Math.max(ed.start - c.win[0], ed.end - c.win[0] - 0.1));
+});
+function tlDragEnd() {
+  if (!tlDrag) return;
+  if (tlDrag.moved) {
+    haptic(); saveEd(); render();
+    setTimeout(function () { tlDrag = null; }, 80);  // до этого «перемотка» от того же нажатия гасится
+  } else tlDrag = null;
+}
+root.addEventListener("pointerup", tlDragEnd);
+root.addEventListener("pointercancel", function () { if (tlDrag && tlDrag.moved) { saveEd(); render(); } tlDrag = null; });
 root.addEventListener("pointerdown", function (e) {
   var vp = e.target.closest && e.target.closest("#vp.drag");
   if (!vp || e.target.closest("button") || !S.ed || (S.ed.format !== "blur" && S.ed.format !== "split")) return;
@@ -1973,6 +2036,8 @@ function onClick(e) {
     }
     if (act === "play") { togglePlay(); return; }
     if (act === "seek") {
+      if (tlDrag && tlDrag.moved) { tlDrag = null; return; }
+      tlDrag = null;
       var r = el.getBoundingClientRect();
       var frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
       seekTo(frac * (c.win[1] - c.win[0]));
