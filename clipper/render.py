@@ -62,7 +62,14 @@ def video_filter(src_w: int, src_h: int, layout: str, out_w: int = 1080, out_h: 
         return split_filter(src_w, src_h, split or default_split(None, src_w, src_h, out_w, out_h), out_w, out_h)
     if layout == "blur":
         zoom = max(0.5, min(3.0, float(blur_zoom)))
-        bx = round(max(0.0, min(1.0, float(blur_x))), 4)
+        if isinstance(blur_x, (list, tuple)):
+            # центр внимания по планам: [(секунда начала плана, сдвиг)] — на склейке картинка сразу встаёт на место
+            pts = [(float(t), round(max(0.0, min(1.0, float(x))), 4)) for t, x in blur_x] or [(0.0, 0.5)]
+            bx = str(pts[-1][1])
+            for i in range(len(pts) - 2, -1, -1):
+                bx = f"if(lt(t,{pts[i + 1][0]:.3f}),{pts[i][1]},{bx})"
+        else:
+            bx = round(max(0.0, min(1.0, float(blur_x))), 4)
         fg_w = max(2, int(out_w * zoom) // 2 * 2)
         return (
             f"[0:v]split=2[bgsrc][fgsrc];"

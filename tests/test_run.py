@@ -227,3 +227,20 @@ def test_build_passes_skips_and_reports_short_length(monkeypatch, tmp_path):
     assert run.process_build(tg, settings, {}, tmp_path)
     assert calls == [(30.0, [(5.0, 9.0), (20.0, 22.0)])]
     assert tg.videos[0][1]["duration"] == 24.0
+
+
+def test_build_blur_focus_on_people_sets_shift_per_shot(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(run, "vod_stream_url", lambda vid: "https://hls/" + vid)
+    monkeypatch.setattr(run, "probe", lambda p: {"width": 1920, "height": 1080, "has_audio": True})
+
+    def fake_sample(src, start, dur, w, h, cuts_out=None):
+        cuts_out.append(2.0)
+        return [[(0.7, 0.85, 0.8)]] * 4 + [[(0.42, 0.58, 0.8)]] * 4
+    monkeypatch.setattr(run, "sample_people", fake_sample)
+    monkeypatch.setattr(run, "render_vertical", lambda src, out, start, dur, layout, cfg, **k: calls.append(k["blur"]))
+    settings = {"mode": "build", "build": {"id": "job12301", "video_id": "v1", "start": 0, "end": 4,
+                                           "format": "blur", "zoom": 1.35, "bx": 0.5, "bauto": True}}
+    assert run.process_build(FakeTgSent(), settings, {}, tmp_path)
+    zoom, bx = calls[0]
+    assert zoom == 1.35 and bx == [(0.0, 1.0), (2.0, 0.5)]

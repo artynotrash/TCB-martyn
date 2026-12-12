@@ -222,7 +222,7 @@ test("clips are stored from Actions, listed, built and removed", async () => {
   assert.deepEqual(s.build, { id: "job12301", video_id: "2001", start: 114, end: 146, format: "crop", frame: 0.3, zoom: 3, bx: 0.5, split: null, cam: null,
     text: "Чат не поверил", style: { bg: "black", opacity: 70, color: "black", weight: 900, outline: 2, font: "tiktok", pos: "bottom", y: null,
       px: 0.6, py: 0.34, rad: 0.38, lh: 1.22 },
-    display: "Lacy", msg: 55, skips: [] });
+    display: "Lacy", msg: 55, skips: [], bauto: false });
 
   // готовый клип отмечается в записи
   await post({ id: "job12301", built: { format: "crop", text: "Чат не поверил", start: 114, end: 146, msg: 60, thumb: "TH2" } });

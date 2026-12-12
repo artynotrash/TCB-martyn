@@ -1410,6 +1410,7 @@ async function handleApi(request, env, url) {
       zoom: Math.round(Math.max(0.5, Math.min(3, num(body.zoom ?? 1.35))) * 100) / 100,
       split: cleanSplit(body.split), cam: c.cam || null,
       bx: Math.round(Math.max(0, Math.min(1, num(body.bx ?? 0.5))) * 1000) / 1000,
+      bauto: body.bauto === true,  // размытие: человек посередине на каждом плане
       text: String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 70), style: cleanStyle(body.style),
       display: c.display, msg: c.msg,
     };

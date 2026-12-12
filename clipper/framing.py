@@ -76,18 +76,28 @@ def sample_people(src: str, start: float, duration: float, src_w: int, src_h: in
     cuts_out — сюда кладутся секунды резких смен кадра (за тот же проход по видео)."""
     import mediapipe as mp
     h = int(round(SAMPLE_W * src_h / src_w / 2) * 2)
-    proc = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "info", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", src,
-         "-filter_complex",
-         f"[0:v]split=2[a][b];[a]fps={1 / step},scale={SAMPLE_W}:{h}[o];"
-         f"[b]scale=160:90,select='gt(scene,{SCENE_THRESHOLD})',showinfo[s]",
-         "-map", "[o]", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
-         "-map", "[s]", "-f", "null", "-"],
-        check=True, capture_output=True,
-    )
-    raw = proc.stdout
+    base = ["ffmpeg", "-hide_banner", "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", src]
+    frames_out = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    raw = None
     if cuts_out is not None:
-        cuts_out.extend(parse_cuts(proc.stderr.decode("utf-8", "replace")))
+        # Первый кадр проходит всегда (eq(n,0)): если склеек нет совсем, новый ffmpeg иначе падает,
+        # потому что во второй выход не пришло ни одного кадра. Секунда 0 склейкой не считается.
+        proc = subprocess.run(
+            base[:2] + ["-loglevel", "info"] + base[2:] + [
+                "-filter_complex",
+                f"[0:v]split=2[a][b];[a]fps={1 / step},scale={SAMPLE_W}:{h}[o];"
+                f"[b]scale=160:90,select='eq(n,0)+gt(scene,{SCENE_THRESHOLD})',showinfo[s]",
+                "-map", "[o]", *frames_out, "-map", "[s]", "-f", "null", "-"],
+            capture_output=True,
+        )
+        if proc.returncode == 0:
+            raw = proc.stdout
+            cuts_out.extend(parse_cuts(proc.stderr.decode("utf-8", "replace")))
+        else:  # не вышло — кадрируем без склеек, как раньше
+            print("scene detection failed:", proc.stderr.decode("utf-8", "replace")[-400:])
+    if raw is None:
+        raw = subprocess.run(base[:2] + ["-loglevel", "error"] + base[2:] + [
+            "-vf", f"fps={1 / step},scale={SAMPLE_W}:{h}", *frames_out], check=True, capture_output=True).stdout
     frame_bytes = SAMPLE_W * h * 3
     frames = np.frombuffer(raw[: len(raw) // frame_bytes * frame_bytes], np.uint8).reshape(-1, h, SAMPLE_W, 3)
     out = []
@@ -180,6 +190,41 @@ def plan_crop(samples: list[list[tuple[float, float, float]]], src_w: int, src_h
         keys.append((i * step, float(x)))
     plan.keyframes = keys
     return plan
+
+
+def shot_centers(samples: list[list[tuple[float, float, float]]], cuts: list[float] | None,
+                 visible: float = 1.0, cfg: dict | None = None, step: float = 0.5) -> list[tuple[float, float | None]]:
+    """Центр внимания каждого плана (между склейками): [(начало плана, центр 0–1 или None — людей нет)].
+    Без слежения: на весь план одно место (медиана). visible — какая доля ширины кадра видна;
+    если люди не помещаются, берём главного (самого крупного)."""
+    min_h = float((cfg or {}).get("min_person_height", 0.3))
+    bounds = [0.0] + sorted(c for c in (cuts or []) if c > 0) + [float("inf")]
+    out: list[tuple[float, float | None]] = []
+    for a, b in zip(bounds, bounds[1:]):
+        centers = []
+        for i, people in enumerate(samples):
+            if not (a + (0.05 if a else 0) <= i * step < b):
+                continue
+            big = [p for p in people if p[2] >= min_h]
+            if not big:
+                continue
+            x0, x1 = min(p[0] for p in big), max(p[1] for p in big)
+            if x1 - x0 <= visible * 0.95:
+                centers.append((x0 + x1) / 2)
+            else:
+                m = max(big, key=lambda p: (p[1] - p[0]) * p[2])
+                centers.append((m[0] + m[1]) / 2)
+        if a == 0.0 or centers or out:
+            out.append((a, float(np.median(centers)) if centers else None))
+    return out
+
+
+def blur_shift(center: float | None, zoom: float, default: float = 0.5) -> float:
+    """Сдвиг картинки в режиме «размытие» (0 — левый край, 1 — правый), чтобы center был посередине.
+    Край картинки на экран не выходит (сдвиг ограничен 0–1); если картинка не шире экрана — не двигаем."""
+    if center is None or zoom <= 1.0:
+        return default
+    return round(max(0.0, min(1.0, (center * zoom - 0.5) / (zoom - 1))), 4)
 
 
 def sendcmd_script(plan: CropPlan, duration: float, fps: float = 30.0, target: str = "crop@track") -> str:
