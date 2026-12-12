@@ -184,6 +184,14 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tags{position:absolute;left:8px;top:8px;display:flex;gap:6px}
 .dur{position:absolute;right:8px;bottom:8px}
 .stage{display:flex;justify-content:center}
+.edhd{margin:-12px 0 -6px;gap:10px}
+.edhd .sq{width:34px;height:34px;border-radius:10px}
+.edhd .name{font-size:17px;line-height:1.15}
+.edhd .meta{font-size:12px}
+.edhd .thb{width:28px;height:28px}
+.edhd .thb i{transform:scale(.85)}
+.edhd .lang{padding:2px;border-radius:10px}
+.edhd .lang button{width:34px;height:24px;border-radius:8px;font-size:11px}
 .edtop{position:sticky;top:0;z-index:4;display:flex;flex-direction:column;gap:12px;margin:-10px -16px 0;padding:10px 16px 8px;background:var(--tabbg);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
 .vp{position:relative;overflow:hidden;border-radius:16px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5),0 0 0 1px rgba(var(--q),.2)}
 .vp .media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
@@ -1007,7 +1015,7 @@ function stageHtml(c, ed, maxW, maxH, main) {
     "</div>";
 }
 // высота видео в редакторе: не больше трети экрана, чтобы под закреплённым клипом оставалось место для настроек
-function edMaxH() { return Math.round(Math.min(360, Math.max(180, window.innerHeight * 0.32))); }
+function edMaxH() { return Math.round(Math.min(380, Math.max(180, window.innerHeight * 0.37))); }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
 // Дорожка звука из превью: громкость кусочками (≈ 0,15 с), считается в телефоне один раз и запоминается
@@ -1117,8 +1125,8 @@ function viewEditor() {
   var pct = function (v) { return Math.max(0, Math.min(100, (v - w0) / span * 100)).toFixed(2); };
   var extB = Math.max(0, Math.round(w0 - ed.start)), extA = Math.max(0, Math.round(ed.end - c.win[1]));
   var busy = buildJob(c.id);
-  var h = '<div class="row"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
-    '<span class="col"><span class="name" style="font-size:20px">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
+  var h = '<div class="row edhd"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
+    '<span class="col"><span class="name">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
   // видео, шкала, звук и таймер прилипают к верху экрана: листаешь настройки — клип всё время на виду
   if (!c.vod) return h + '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>" + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
   h += '<div class="edtop"><div class="stage">' + stageHtml(c, ed, stageW(), edMaxH(), true) + "</div>";
