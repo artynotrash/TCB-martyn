@@ -184,6 +184,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tags{position:absolute;left:8px;top:8px;display:flex;gap:6px}
 .dur{position:absolute;right:8px;bottom:8px}
 .stage{display:flex;justify-content:center}
+.edtop{position:sticky;top:0;z-index:4;display:flex;flex-direction:column;gap:12px;margin:-10px -16px 0;padding:10px 16px 8px;background:var(--tabbg);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
 .vp{position:relative;overflow:hidden;border-radius:16px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5),0 0 0 1px rgba(var(--q),.2)}
 .vp .media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .vp .media.ph{display:flex;align-items:center;justify-content:center;color:rgba(var(--fg),.25);background:linear-gradient(135deg,var(--t1),var(--t2))}
@@ -1005,6 +1006,8 @@ function stageHtml(c, ed, maxW, maxH, main) {
     (main && ed.format === "crop" && ed.auto ? '<span class="tag autotag">' + I.person + "&nbsp;" + (c.track && c.track.length > 1 ? t("byPeopleLive") : t("byPeopleNote")) + "</span>" : "") +
     "</div>";
 }
+// высота видео в редакторе: не больше трети экрана, чтобы под закреплённым клипом оставалось место для настроек
+function edMaxH() { return Math.round(Math.min(360, Math.max(180, window.innerHeight * 0.32))); }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
 // Дорожка звука из превью: громкость кусочками (≈ 0,15 с), считается в телефоне один раз и запоминается
@@ -1084,8 +1087,9 @@ function viewEditor() {
   var busy = buildJob(c.id);
   var h = '<div class="row"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
     '<span class="col"><span class="name" style="font-size:20px">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
-  h += '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>";
-  if (!c.vod) return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
+  // видео, шкала, звук и таймер прилипают к верху экрана: листаешь настройки — клип всё время на виду
+  if (!c.vod) return h + '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>" + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
+  h += '<div class="edtop"><div class="stage">' + stageHtml(c, ed, stageW(), edMaxH(), true) + "</div>";
   // шкала фрагмента: выбранный кусок, найденный момент, где сейчас видео; нажатие — перемотка
   h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="tl" id="tl" data-act="seek"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
     '<span class="sel" id="tlsel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' +
@@ -1100,7 +1104,8 @@ function viewEditor() {
     '<b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) + "</b>" +
     (c.mv ? '<button class="stb" aria-label="+0.5 s" data-act="nudge" data-d="0.5">' + I.fwd5 + "</button>" : "") +
     (c.mv ? '<button class="scb' + (S.cutA != null ? " on" : "") + '" id="scb" aria-label="' + t("cutT") + '" data-act="cut">' + scissorsHtml(c, ed) + "</button>" : "") +
-    "</span><span>" + mmss(span) + "</span></div>" +
+    "</span><span>" + mmss(span) + "</span></div></div></div>" +
+    '<div style="display:flex;flex-direction:column;gap:6px;margin-top:-6px">' +
     // обрезка: края выделения на шкале тянутся пальцем, а здесь — точно по секунде
     '<div class="trims">' + trimMini(t("start"), ed.start - w0, "start") + trimMini(t("end"), ed.end - w0, "end") + "</div>" +
     (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="chip sm" style="align-self:flex-start" data-act="trim-reset">' + t("reset") + "</button>" : "") +
