@@ -38,12 +38,15 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 :root[data-mode=light][data-theme=blue]{--g1:#dbe8ff;--g2:#f1f4fa;--t1:#e2ecff;--bg:#f1f3f8}
 :root[data-mode=light][data-theme=mono]{--a1:#3a3a3a;--a2:#1f1f1f;--a3:#000;--a4:#333;--p:30,30,30;--q:60,60,60;--on:#fff;--g1:#e2e2e2;--g2:#f4f4f4;--t1:#ececec;--bg:#f2f2f2}
 :root[data-mode=light] .toast{color:var(--ink)}
-.modeb{font-size:16px}
+.dn{display:flex;padding:3px;border-radius:16px;background:rgba(var(--fg),.06);border:1px solid rgba(var(--fg),.1);margin-left:4px}
+.dn button{width:34px;height:28px;border-radius:13px;border:0;background:none;color:var(--mute);display:flex;align-items:center;justify-content:center}
+.dn button.on{background:var(--grad);color:var(--on)}
+.themes .sep{width:1px;align-self:stretch;background:rgba(var(--fg),.12);margin:0 2px}
 .themes{display:flex;gap:8px;align-items:center}
 .hdr-r{position:relative;display:flex;gap:8px;align-items:center;flex-shrink:0}
 .themes.pop{position:absolute;top:calc(100% + 8px);right:0;z-index:20;padding:10px;border-radius:16px;background:var(--pop);border:1px solid rgba(var(--fg),.12);box-shadow:0 12px 30px rgba(0,0,0,.5)}
-.themes button{width:28px;height:28px;border-radius:14px;border:2px solid transparent;padding:0}
-.themes button.on{border-color:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.6) inset}
+.themes .sw{width:28px;height:28px;border-radius:14px;padding:0;border:0;box-shadow:0 0 0 1px rgba(var(--fg),.28)}
+.themes .sw.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .thb{width:34px;height:34px;border-radius:17px;border:1px solid rgba(var(--fg),.14);background:rgba(var(--fg),.04);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .thb i{width:16px;height:16px;border-radius:8px;background:var(--grad)}
 
@@ -386,6 +389,8 @@ var root = document.getElementById("root");
 var layer = document.getElementById("layer");
 
 var I = {
+  sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
+  moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   people: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1-3.4 3.7-5.2 7-5.2s6 1.8 7 5.2"/></svg>',
   film: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10 9.5v5l4.2-2.5z"/></svg>',
   clock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l2.8 1.8"/></svg>',
@@ -544,7 +549,7 @@ function paintThumbs(key) {
 
 // Цвет интерфейса: фиолетовый, красный, синий, чёрно-белый (запоминается на телефоне)
 var THEMES = { purple: ["linear-gradient(135deg,#a974ff,#6d33e0)", "#1d1529", "#0b0a0f"], red: ["linear-gradient(135deg,#ff6b6b,#b5172a)", "#26121a", "#0f0a0b"],
-  blue: ["linear-gradient(135deg,#60a5fa,#1d4ed8)", "#111a2b", "#090b10"], mono: ["linear-gradient(135deg,#fff 50%,#000 50%)", "#111111", "#000000"] };
+  blue: ["linear-gradient(135deg,#60a5fa,#1d4ed8)", "#111a2b", "#090b10"], mono: ["linear-gradient(135deg,#fff 0 50%,#111 50% 100%)", "#111111", "#000000"] };
 var THEME = loadJSON("theme", "purple"), MODE = loadJSON("mode", "dark");  // MODE: dark (ночь) / light (день)
 function applyTheme() {
   if (!THEMES[THEME]) THEME = "purple";
@@ -561,8 +566,12 @@ function langSwitch() {
     return '<button class="' + (LANG === l ? "on" : "") + '" aria-pressed="' + (LANG === l) + '" data-act="lang" data-v="' + l + '">' + l.toUpperCase() + "</button>";
   }).join("") + "</div>" +
     (S.themeOpen ? '<div class="themes pop">' + Object.keys(THEMES).map(function (k) {
-      return '<button class="' + (THEME === k ? "on" : "") + '" aria-label="' + k + '" style="background:' + THEMES[k][0] + '" data-act="theme" data-v="' + k + '"></button>';
-    }).join("") + '<button class="thb modeb" aria-label="' + t("mode") + '" data-act="mode">' + (MODE === "light" ? "🌙" : "☀️") + "</button></div>" : "") + "</div>";
+      return '<button class="sw' + (THEME === k ? " on" : "") + '" aria-label="' + k + '" style="background:' + THEMES[k][0] + '" data-act="theme" data-v="' + k + '"></button>';
+    }).join("") +
+    // день / ночь — отдельный переключатель рядом с цветами
+    '<span class="sep"></span><span class="dn" role="group" aria-label="' + t("mode") + '">' +
+    '<button class="' + (MODE === "light" ? "on" : "") + '" aria-label="day" data-act="mode" data-v="light">' + I.sun + "</button>" +
+    '<button class="' + (MODE !== "light" ? "on" : "") + '" aria-label="night" data-act="mode" data-v="dark">' + I.moon + "</button></span></div>" : "") + "</div>";
 }
 function pageHead(title, sub) {
   return '<div class="head"><div class="col"><h1>' + title + '</h1><p class="sub">' + sub + "</p></div>" + langSwitch() + "</div>";
@@ -1937,7 +1946,7 @@ function onClick(e) {
   if (!el) return;
   var act = el.dataset.act, login = el.dataset.login, s = login && byLogin(login);
   if (act === "theme-open") { S.themeOpen = !S.themeOpen; haptic(); render(); return; }
-  if (act === "mode") { MODE = MODE === "light" ? "dark" : "light"; saveJSON("mode", MODE); applyTheme(); haptic(); render(); return; }
+  if (act === "mode") { MODE = el.dataset.v === "light" ? "light" : "dark"; saveJSON("mode", MODE); applyTheme(); haptic(); render(); return; }
   if (act === "theme") { THEME = el.dataset.v; saveJSON("theme", THEME); applyTheme(); S.themeOpen = false; haptic(); render(); return; }
   if (S.themeOpen) { S.themeOpen = false; render(); }
   if (act === "link") {
