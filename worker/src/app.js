@@ -184,6 +184,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tags{position:absolute;left:8px;top:8px;display:flex;gap:6px}
 .dur{position:absolute;right:8px;bottom:8px}
 .stage{display:flex;justify-content:center}
+.edtop{position:sticky;top:0;z-index:4;display:flex;flex-direction:column;gap:12px;margin:-10px -16px 0;padding:10px 16px 8px;background:var(--tabbg);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
 .vp{position:relative;overflow:hidden;border-radius:16px;background:#000;box-shadow:0 14px 40px rgba(0,0,0,.5),0 0 0 1px rgba(var(--q),.2)}
 .vp .media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .vp .media.ph{display:flex;align-items:center;justify-content:center;color:rgba(var(--fg),.25);background:linear-gradient(135deg,var(--t1),var(--t2))}
@@ -211,7 +212,9 @@ h2{margin:0;font-size:17px;font-weight:600}
 .infob{width:30px;height:30px;border-radius:15px;border:1px solid rgba(var(--fg),.22);background:rgba(var(--fg),.04);color:var(--soft);font:italic 700 15px Georgia,serif;flex-shrink:0}
 .infob.on{background:#fff;color:#0b0a0f;border-color:#fff}
 .tlx{align-items:center}
-.tt{display:flex;align-items:center;gap:8px;font-size:14px}
+.tt{display:flex;align-items:center;gap:6px;font-size:14px}
+.stb{width:30px;height:28px;border-radius:14px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;padding:0;flex-shrink:0}
+.wave{display:block;width:100%;height:34px;margin-top:-4px;cursor:pointer}
 .scb{height:28px;min-width:36px;padding:0 9px;border-radius:9px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600}
 .scb.on{background:var(--grad);color:var(--on);border-color:transparent}
 .tl .cutm{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#ff4d5e;box-shadow:0 0 6px #ff4d5e;z-index:4;pointer-events:none}
@@ -394,6 +397,8 @@ var root = document.getElementById("root");
 var layer = document.getElementById("layer");
 
 var I = {
+  back5: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>',
+  fwd5: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/></svg>',
   cut: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6L20 18M8.6 16.4L20 6"/></svg>',
   sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
   moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
@@ -1001,8 +1006,84 @@ function stageHtml(c, ed, maxW, maxH, main) {
     (main && ed.format === "crop" && ed.auto ? '<span class="tag autotag">' + I.person + "&nbsp;" + (c.track && c.track.length > 1 ? t("byPeopleLive") : t("byPeopleNote")) + "</span>" : "") +
     "</div>";
 }
+// высота видео в редакторе: не больше трети экрана, чтобы под закреплённым клипом оставалось место для настроек
+function edMaxH() { return Math.round(Math.min(360, Math.max(180, window.innerHeight * 0.32))); }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
+// Дорожка звука из превью: громкость кусочками (≈ 0,15 с), считается в телефоне один раз и запоминается
+function loadWave(c) {
+  if (!c || !c.mv || c.wave || S.pending["wave:" + c.id]) return;
+  var saved = loadJSON("wave:" + c.id, null);
+  if (saved && saved.v) { c.wave = saved; return; }
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  S.pending["wave:" + c.id] = 1;
+  fetch(c.mv).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+    return new Promise(function (ok, bad) { var ac = new AC(); ac.decodeAudioData(buf, function (a) { ok(a); try { ac.close(); } catch (e) {} }, bad); });
+  }).then(function (a) {
+    var ch = a.getChannelData(0), n = Math.max(40, Math.min(600, Math.round(a.duration / 0.15))), per = Math.floor(ch.length / n), v = [], mx = 0;
+    for (var i = 0; i < n; i++) {
+      var sum = 0;
+      for (var j = i * per; j < (i + 1) * per; j += 4) sum += ch[j] * ch[j];
+      var r = Math.sqrt(sum / Math.max(1, per / 4));
+      v.push(r); if (r > mx) mx = r;
+    }
+    c.wave = { d: a.duration, v: v.map(function (x) { return Math.round(Math.sqrt(x / (mx || 1)) * 100) / 100; }) };
+    saveJSON("wave:" + c.id, c.wave);
+    drawWave();
+  }).catch(function () { c.wave = { d: 0, v: [] }; }).then(function () { delete S.pending["wave:" + c.id]; });
+}
+function drawWave() {
+  var cv = document.getElementById("wave"), c = clipById(S.edit), ed = S.ed;
+  if (!cv || !c || !ed) return;
+  if (!c.wave) { loadWave(c); return; }
+  var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  var x = cv.getContext("2d"); x.scale(dpr, dpr); x.clearRect(0, 0, W, H);
+  var light = document.documentElement.getAttribute("data-mode") === "light";
+  var G = light ? "22,163,74" : "57,255,136", R = "255,77,94";
+  var v = c.wave.v, n = v.length, off = c.pv_off || 0, span = Math.max(1, c.win[1] - c.win[0]);
+  var base = H - 3, top = 3, X = function (T) { return (T - c.win[0]) / span * W; };
+  var pts = [];
+  for (var i = 0; i < n; i++) pts.push([(off + (i + 0.5) / n * c.wave.d) / span * W, base - v[i] * (base - top)]);
+  function mountains(rgb, a) {
+    if (!pts.length) return;
+    x.beginPath(); x.moveTo(pts[0][0], base);
+    x.lineTo(pts[0][0], pts[0][1]);
+    for (var k = 1; k < pts.length; k++) {
+      var mx = (pts[k - 1][0] + pts[k][0]) / 2, my = (pts[k - 1][1] + pts[k][1]) / 2;
+      x.quadraticCurveTo(pts[k - 1][0], pts[k - 1][1], mx, my);
+    }
+    var last = pts[pts.length - 1];
+    x.lineTo(last[0], last[1]); x.lineTo(last[0], base); x.closePath();
+    var gr = x.createLinearGradient(0, top, 0, base);
+    gr.addColorStop(0, "rgba(" + rgb + "," + (0.95 * a) + ")");
+    gr.addColorStop(1, "rgba(" + rgb + "," + (0.25 * a) + ")");
+    x.fillStyle = gr;
+    x.shadowColor = "rgba(" + rgb + "," + (0.8 * a) + ")"; x.shadowBlur = 8 * a;
+    x.fill();
+    x.shadowBlur = 0;
+  }
+  function region(x0, x1, fn) {
+    if (x1 <= x0) return;
+    x.save(); x.beginPath(); x.rect(x0, 0, x1 - x0, H); x.clip(); fn(); x.restore();
+  }
+  var xs = X(ed.start), xe = X(ed.end);
+  region(0, xs, function () { mountains(G, 0.3); });
+  region(xe, W, function () { mountains(G, 0.3); });
+  region(xs, xe, function () { mountains(G, 1); });
+  edSkips(ed).forEach(function (p) {
+    var a = X(p[0]), b = X(p[1]);
+    region(a, b, function () { x.clearRect(a, 0, b - a, H); mountains(R, 0.8); });
+  });
+  // сама неоновая лента
+  x.fillStyle = "rgba(" + G + ",1)";
+  x.shadowColor = "rgba(" + G + ",.9)"; x.shadowBlur = 10;
+  x.fillRect(0, base - 1, W, 2.5);
+  x.shadowBlur = 4; x.fillRect(0, base - 1, W, 2.5);
+  x.shadowBlur = 0;
+}
 // Таймер плеера: где сейчас видео внутри клипа / длина клипа (вырезанные паузы не считаются)
 function nowT(c) { return c.win[0] + (c.pv_off || 0) + curVt(); }
 function clipPos(ed, T) {
@@ -1038,8 +1119,9 @@ function viewEditor() {
   var busy = buildJob(c.id);
   var h = '<div class="row"><button class="sq ghost" aria-label="' + t("close") + '" data-act="back">' + I.back + "</button>" +
     '<span class="col"><span class="name" style="font-size:20px">' + t("editor") + '</span><span class="meta">' + esc(c.display) + " · #" + c.n + " · " + ago(c.created) + "</span></span>" + langSwitch() + "</div>";
-  h += '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>";
-  if (!c.vod) return h + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
+  // видео, шкала, звук и таймер прилипают к верху экрана: листаешь настройки — клип всё время на виду
+  if (!c.vod) return h + '<div class="stage">' + stageHtml(c, ed, stageW(), 360, true) + "</div>" + '<div class="warn">' + t("noVod") + "</div>" + removeClipBtn();
+  h += '<div class="edtop"><div class="stage">' + stageHtml(c, ed, stageW(), edMaxH(), true) + "</div>";
   // шкала фрагмента: выбранный кусок, найденный момент, где сейчас видео; нажатие — перемотка
   h += '<div style="display:flex;flex-direction:column;gap:6px"><div class="tl" id="tl" data-act="seek"><span class="mo" style="left:' + pct(c.sel[0]) + "%;width:" + (pct(c.sel[1]) - pct(c.sel[0])).toFixed(2) + '%"></span>' +
     '<span class="sel" id="tlsel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' +
@@ -1047,9 +1129,15 @@ function viewEditor() {
     edSkips(ed).map(function (p) { return '<span class="sk" style="left:' + pct(p[0]) + "%;width:" + (pct(p[1]) - pct(p[0])) + '%"></span>'; }).join("") +
     (S.cutA != null ? '<span class="cutm" style="left:' + pct(S.cutA) + '%"></span>' : "") +
     (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
-    '<div class="tlx"><span>0:00</span><span class="tt"><b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) + "</b>" +
+    // дорожка звука: где говорят, а где тишина — чтобы видеть, что вырезать
+    (c.mv ? '<canvas id="wave" class="wave" data-act="seek"></canvas>' : "") +
+    '<div class="tlx"><span>0:00</span><span class="tt">' +
+    (c.mv ? '<button class="stb" aria-label="−0.5 s" data-act="nudge" data-d="-0.5">' + I.back5 + "</button>" : "") +
+    '<b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) + "</b>" +
+    (c.mv ? '<button class="stb" aria-label="+0.5 s" data-act="nudge" data-d="0.5">' + I.fwd5 + "</button>" : "") +
     (c.mv ? '<button class="scb' + (S.cutA != null ? " on" : "") + '" id="scb" aria-label="' + t("cutT") + '" data-act="cut">' + scissorsHtml(c, ed) + "</button>" : "") +
-    "</span><span>" + mmss(span) + "</span></div>" +
+    "</span><span>" + mmss(span) + "</span></div></div></div>" +
+    '<div style="display:flex;flex-direction:column;gap:6px;margin-top:-6px">' +
     // обрезка: края выделения на шкале тянутся пальцем, а здесь — точно по секунде
     '<div class="trims">' + trimMini(t("start"), ed.start - w0, "start") + trimMini(t("end"), ed.end - w0, "end") + "</div>" +
     (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="chip sm" style="align-self:flex-start" data-act="trim-reset">' + t("reset") + "</button>" : "") +
@@ -1407,7 +1495,7 @@ function render() {
     oldVid.className = newVid.className;
     newVid.parentNode.replaceChild(oldVid, newVid);  // то же видео — не перезагружаем, позиция и звук сохраняются
   } else if (oldVid) oldVid.pause();
-  bindPlayer(); syncPlayer();
+  bindPlayer(); syncPlayer(); drawWave();
   redrawSheet();
   if (S.tab === "list" && !S.open) viewResults();
   window.scrollTo(0, y);
@@ -1831,6 +1919,7 @@ root.addEventListener("pointermove", function (e) {
   var hs = document.getElementById("hd-start"), he = document.getElementById("hd-end");
   if (hs) hs.style.left = pc(ed.start); if (he) he.style.left = pc(ed.end);
   var lab = document.getElementById("tllab"); if (lab) lab.textContent = tlLabel(c, ed);
+  drawWave();
   var tv = document.getElementById("tv-" + tlDrag.w); if (tv) tv.textContent = mmss((tlDrag.w === "start" ? ed.start : ed.end) - c.win[0]);
   document.getElementById("tl").classList.add("drag");
   seekTo(tlDrag.w === "start" ? ed.start - c.win[0] : Math.max(ed.start - c.win[0], ed.end - c.win[0] - 0.1));
@@ -2113,6 +2202,11 @@ function onClick(e) {
       return;
     }
     if (act === "play") { togglePlay(); return; }
+    if (act === "nudge") {  // плеер на 0,5 с назад / вперёд — чтобы точно попасть в начало и конец паузы
+      var vn = document.getElementById("vid");
+      if (vn) { vn.pause(); seekTo((c.pv_off || 0) + vn.currentTime + Number(el.dataset.d)); haptic(); }
+      return;
+    }
     if (act === "cut") {
       var T = Math.round(nowT(c) * 100) / 100, hit = S.cutA == null && skipAt(ed, T);
       if (hit) {  // видео внутри вырезки — вернуть этот кусок
