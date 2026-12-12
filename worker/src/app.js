@@ -210,6 +210,11 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tl.drag .sel{box-shadow:0 0 22px rgba(var(--q),.8)}
 .infob{width:30px;height:30px;border-radius:15px;border:1px solid rgba(var(--fg),.22);background:rgba(var(--fg),.04);color:var(--soft);font:italic 700 15px Georgia,serif;flex-shrink:0}
 .infob.on{background:#fff;color:#0b0a0f;border-color:#fff}
+.tlx{align-items:center}
+.tt{display:flex;align-items:center;gap:8px;font-size:14px}
+.scb{height:28px;min-width:36px;padding:0 9px;border-radius:9px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600}
+.scb.on{background:var(--grad);color:var(--on);border-color:transparent}
+.tl .cutm{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#ff4d5e;box-shadow:0 0 6px #ff4d5e;z-index:4;pointer-events:none}
 .trims{display:flex;gap:8px}
 .trims .tg{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
 .trims .tg span{flex:1;font-size:12px;color:var(--mute);line-height:1.2}
@@ -287,7 +292,7 @@ var TX = {
     fWideS: "как в стриме", fCropS: "рамка", fBlurS: "размытие", fSplitS: "вебка+экран",
     splitHint: "Сверху вебка, снизу экран. Двигайте каждую часть пальцем, щипок — размер, линию между ними можно тянуть.",
     splitNoCam: "Вебку сам не нашёл — поставьте её вручную в верхней части.", splitFound: "Вебку нашёл автоматически.", splitAiFound: "Вебку нашёл ИИ.", splitAiNone: "ИИ не увидел вебку в кадре — поставьте её пальцем.", camFind: "Найти вебку (ИИ)", camWait: "ИИ ищет вебку…", splitReset: "Сбросить", splitCamH: "Высота вебки",
-    theme: "Цвет интерфейса", mode: "День / ночь", size: "Размер", shift: "Сдвиг", center: "По центру", bauto: "🎯 Центр внимания", bautoHint: "Человек всегда посередине: на каждой смене кадра картинка сразу сдвигается к нему (край видео на экран не выходит). Двигаете сами — выключается.", bautoZoom: "Чтобы двигать картинку, сделайте её крупнее 100 %.", dragHint: "двигайте пальцем, щипок — размер",
+    theme: "Цвет интерфейса", mode: "День / ночь", cutT: "Вырезать кусок", cutEnd: "конец", cutUndo: "вернуть", cutHint: "Начало вырезки отмечено. Перемотайте к концу паузы и нажмите ✂ ещё раз", cutDone: function (x) { return "Вырезал " + x + " с"; }, cutShort: "Слишком коротко — отметьте кусок подлиннее", cutBack: "Вернул кусок", size: "Размер", shift: "Сдвиг", center: "По центру", bauto: "🎯 Центр внимания", bautoHint: "Человек всегда посередине: на каждой смене кадра картинка сразу сдвигается к нему (край видео на экран не выходит). Двигаете сами — выключается.", bautoZoom: "Чтобы двигать картинку, сделайте её крупнее 100 %.", dragHint: "двигайте пальцем, щипок — размер",
     frame: "Рамка", byPeople: "По людям", byPeopleNote: "при сборке рамка пойдёт за людьми", byPeopleLive: "рамка следит за людьми", left: "левее", right: "правее",
     text: "Текст", textPh: "Текст на плашке (можно пусто)", quote: "Цитата", style: "Стиль",
     build: "Собрать клип", building: "Собирается…", buildAgain: "Собрать заново",
@@ -340,7 +345,7 @@ var TX = {
     fWideS: "as streamed", fCropS: "frame", fBlurS: "blur", fSplitS: "cam+screen",
     splitHint: "Webcam on top, screen below. Drag each part, pinch to resize, drag the line between them.",
     splitNoCam: "Couldn't find the webcam automatically — place it by hand in the top part.", splitFound: "Webcam found automatically.", splitAiFound: "Webcam found by AI.", splitAiNone: "AI saw no webcam in the frame — place it with your finger.", camFind: "Find webcam (AI)", camWait: "AI is looking for the webcam…", splitReset: "Reset", splitCamH: "Webcam height",
-    theme: "Interface color", mode: "Day / night", size: "Size", shift: "Shift", center: "Center", bauto: "🎯 Focus on people", bautoHint: "The person stays in the middle: at every camera switch the picture moves to them at once (the video edge never shows). Moving it yourself turns this off.", bautoZoom: "Make the picture larger than 100% so it can move.", dragHint: "drag to move, pinch to resize",
+    theme: "Interface color", mode: "Day / night", cutT: "Cut a piece", cutEnd: "end", cutUndo: "restore", cutHint: "Cut start marked. Move to the end of the pause and tap ✂ again", cutDone: function (x) { return "Cut " + x + " s"; }, cutShort: "Too short — mark a longer piece", cutBack: "Piece restored", size: "Size", shift: "Shift", center: "Center", bauto: "🎯 Focus on people", bautoHint: "The person stays in the middle: at every camera switch the picture moves to them at once (the video edge never shows). Moving it yourself turns this off.", bautoZoom: "Make the picture larger than 100% so it can move.", dragHint: "drag to move, pinch to resize",
     frame: "Frame", byPeople: "Follow people", byPeopleNote: "the frame will follow people when built", byPeopleLive: "frame follows people", left: "left", right: "right",
     text: "Text", textPh: "Text on the plate (can be empty)", quote: "Quote", style: "Style",
     build: "Build clip", building: "Building…", buildAgain: "Build again",
@@ -389,6 +394,7 @@ var root = document.getElementById("root");
 var layer = document.getElementById("layer");
 
 var I = {
+  cut: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6L20 18M8.6 16.4L20 6"/></svg>',
   sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
   moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   people: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1-3.4 3.7-5.2 7-5.2s6 1.8 7 5.2"/></svg>',
@@ -837,7 +843,7 @@ function openEditor(id) {
   if (S.ed.bx == null) S.ed.bx = b.bx == null ? 0.5 : b.bx;
   if (S.ed.bauto == null) S.ed.bauto = !saved;  // новый клип — «центр внимания» включён
   if (!saved && !b.format && S.ed.format === "split") S.ed.style.y = splitOf(c, S.ed).r;  // заголовок на стыке, как в нарезках
-  S.edit = id; S.confirmClipDel = false; S.vt = null;
+  S.edit = id; S.confirmClipDel = false; S.vt = null; S.cutA = null;
   render();
   window.scrollTo(0, 0);
 }
@@ -997,9 +1003,20 @@ function stageHtml(c, ed, maxW, maxH, main) {
 }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
+// Таймер плеера: где сейчас видео внутри клипа / длина клипа (вырезанные паузы не считаются)
+function nowT(c) { return c.win[0] + (c.pv_off || 0) + curVt(); }
+function clipPos(ed, T) {
+  T = Math.max(ed.start, Math.min(ed.end, T));
+  return T - ed.start - edSkips(ed).reduce(function (s0, p) { return s0 + Math.max(0, Math.min(p[1], T) - p[0]); }, 0);
+}
 function tlLabel(c, ed) {
-  var w0 = c.win[0], extB = Math.max(0, Math.round(w0 - ed.start));
-  return (extB ? "−" + mmss(extB) : mmss(ed.start - w0)) + " – " + mmss(ed.end - w0) + " · " + Math.round(ed.end - ed.start - skipSum(ed)) + " " + t("sec");
+  return mmss(clipPos(ed, nowT(c))) + " / " + mmss(ed.end - ed.start - skipSum(ed));
+}
+// Ножницы: первое нажатие — начало вырезки, второе — конец; если видео стоит внутри вырезки — вернуть её
+function skipAt(ed, T) { return (ed.skipOff ? [] : ed.skips || []).find(function (p) { return T >= p[0] && T < p[1]; }); }
+function scissorsHtml(c, ed) {
+  var inSk = S.cutA == null && skipAt(ed, nowT(c));
+  return I.cut + (S.cutA != null ? " " + t("cutEnd") : inSk ? " " + t("cutUndo") : "");
 }
 function trimMini(label, val, which) {
   return '<div class="tg"><span>' + label + '<b id="tv-' + which + '">' + mmss(val) + "</b></span>" +
@@ -1028,9 +1045,11 @@ function viewEditor() {
     '<span class="sel" id="tlsel" style="left:' + pct(ed.start) + "%;width:" + (pct(ed.end) - pct(ed.start)).toFixed(2) + '%"></span>' +
     '<span class="hd" id="hd-start" style="left:' + pct(ed.start) + '%"></span><span class="hd" id="hd-end" style="left:' + pct(ed.end) + '%"></span>' +
     edSkips(ed).map(function (p) { return '<span class="sk" style="left:' + pct(p[0]) + "%;width:" + (pct(p[1]) - pct(p[0])) + '%"></span>'; }).join("") +
+    (S.cutA != null ? '<span class="cutm" style="left:' + pct(S.cutA) + '%"></span>' : "") +
     (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
-    '<div class="tlx"><span>0:00</span><b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) +
-    "</b><span>" + mmss(span) + "</span></div>" +
+    '<div class="tlx"><span>0:00</span><span class="tt"><b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) + "</b>" +
+    (c.mv ? '<button class="scb' + (S.cutA != null ? " on" : "") + '" id="scb" aria-label="' + t("cutT") + '" data-act="cut">' + scissorsHtml(c, ed) + "</button>" : "") +
+    "</span><span>" + mmss(span) + "</span></div>" +
     // обрезка: края выделения на шкале тянутся пальцем, а здесь — точно по секунде
     '<div class="trims">' + trimMini(t("start"), ed.start - w0, "start") + trimMini(t("end"), ed.end - w0, "end") + "</div>" +
     (ed.start !== c.sel[0] || ed.end !== c.sel[1] ? '<button class="chip sm" style="align-self:flex-start" data-act="trim-reset">' + t("reset") + "</button>" : "") +
@@ -1108,6 +1127,8 @@ function syncPlayer() {
   if (pb) pb.innerHTML = v.paused ? I.play : I.pause;
   if (ed.format === "split") drawSplit();
   if (ed.format === "blur" && ed.bauto) refreshFg();
+  var lab = document.getElementById("tllab"); if (lab) lab.textContent = tlLabel(c, ed);
+  var sb = document.getElementById("scb"); if (sb) { var hh = scissorsHtml(c, ed); if (sb.innerHTML !== hh) sb.innerHTML = hh; }
 }
 var playerLoop = 0;
 function loopPlayer() {
@@ -2092,6 +2113,27 @@ function onClick(e) {
       return;
     }
     if (act === "play") { togglePlay(); return; }
+    if (act === "cut") {
+      var T = Math.round(nowT(c) * 100) / 100, hit = S.cutA == null && skipAt(ed, T);
+      if (hit) {  // видео внутри вырезки — вернуть этот кусок
+        ed.skips = ed.skips.filter(function (p) { return p !== hit; });
+        haptic(); saveEd(); render(); toast(t("cutBack")); return;
+      }
+      if (S.cutA == null) {
+        S.cutA = Math.max(ed.start, Math.min(ed.end, T));
+        var vv2 = document.getElementById("vid"); if (vv2) vv2.pause();
+        haptic(); render(); toast(t("cutHint")); return;
+      }
+      var a0 = Math.max(ed.start, Math.min(S.cutA, T)), b0 = Math.min(ed.end, Math.max(S.cutA, T));
+      S.cutA = null;
+      if (b0 - a0 < 0.3) { render(); toast(t("cutShort"), true); return; }
+      var list = (ed.skipOff ? [] : (ed.skips || []).slice()).concat([[a0, b0]]).sort(function (x, y) { return x[0] - y[0]; }), merged = [];
+      list.forEach(function (p) { var l = merged[merged.length - 1]; if (l && p[0] <= l[1]) l[1] = Math.max(l[1], p[1]); else merged.push([p[0], p[1]]); });
+      ed.skips = merged; ed.skipOff = false;
+      if (ed.end - ed.start - skipSum(ed) < 3) { ed.skips = ed.skips.filter(function (p) { return !(p[0] === a0 && p[1] === b0); }); toast(t("cutShort"), true); render(); return; }
+      haptic(); saveEd(); render(); toast(t("cutDone", (b0 - a0).toFixed(1)));
+      return;
+    }
     if (act === "seek") {
       if (tlDrag && tlDrag.moved) { tlDrag = null; return; }
       tlDrag = null;
