@@ -1172,8 +1172,7 @@ function viewEditor() {
       : '<span class="meta" style="white-space:normal;line-height:1.4">' + camMsg + " " + t("splitHint") + "</span>";
     h += '<div class="row" style="gap:8px">' + (S.aiOn && c.pp ? '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="cam-find"' + (camBusy ? " disabled" : "") + ">" + I.spark + t("camFind") + "</button>" : "") +
       '<button class="btn ghost" style="flex:1;height:40px;font-size:13px" data-act="split-reset">' + t("splitReset") + "</button></div>" +
-      // временно: цифры рамок — по скриншоту видно, где ломается
-      '<span class="meta" id="spdbg" style="white-space:normal;font-size:10px;opacity:.6;font-family:ui-monospace,monospace"></span>';
+'';
   }
   if (ed.format === "blur") {
     var zp = Math.round(ed.zoom * 100), bp = Math.round(ed.bx * 100);
@@ -1870,7 +1869,9 @@ function drawSplit() {
     }
   }
   var dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
-  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  // ширину И высоту: у нового холста по умолчанию 300×150, и если превью ровно 150 точек в ширину (×2 на iPhone),
+  // по одной ширине казалось, что размер уже верный — высота оставалась 150, и картинка ехала мимо шва
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   var x = cv.getContext("2d");
   x.setTransform(dpr, 0, 0, dpr, 0, 0);
   x.fillStyle = "#15101f"; x.fillRect(0, 0, W, H);
@@ -1879,9 +1880,6 @@ function drawSplit() {
   var hc = fitBox(sp.cam, regionAspect(sp.r, "cam"), d[0], d[1]), hg = fitBox(sp.game, regionAspect(sp.r, "game"), d[0], d[1]);
   drawPart(x, src, vw, vh, sp.cam, hc, 0, 0, W, top);
   drawPart(x, src, vw, vh, sp.game, hg, 0, top, W, H - top);
-  var dg = document.getElementById("spdbg");
-  if (dg) dg.textContent = "r " + sp.r.toFixed(2) + " · cam " + sp.cam.map(function (q) { return q.toFixed(2); }).join(",") + " · game " + sp.game.map(function (q) { return q.toFixed(2); }).join(",") +
-    " · " + (src === v ? "video" : "img") + " " + vw + "×" + vh + " · src " + d.join("×") + " · cv " + cv.width + "×" + cv.height + " / " + W + "×" + H;
 }
 // шов сдвинули: берём кусок внутри прежней рамки (не захватываем лишнее вокруг вебки)
 function inscribe(box0, a0, a1, d) {
