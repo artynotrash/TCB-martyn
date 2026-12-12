@@ -214,7 +214,7 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tlx{align-items:center}
 .tt{display:flex;align-items:center;gap:6px;font-size:14px}
 .stb{width:30px;height:28px;border-radius:14px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;padding:0;flex-shrink:0}
-.wave{display:block;width:100%;height:30px;margin-top:-2px;border-radius:8px;background:rgba(74,222,128,.05);cursor:pointer}
+.wave{display:block;width:100%;height:34px;margin-top:-4px;cursor:pointer}
 .scb{height:28px;min-width:36px;padding:0 9px;border-radius:9px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600}
 .scb.on{background:var(--grad);color:var(--on);border-color:transparent}
 .tl .cutm{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#ff4d5e;box-shadow:0 0 6px #ff4d5e;z-index:4;pointer-events:none}
@@ -1041,16 +1041,48 @@ function drawWave() {
   if (!W) return;
   cv.width = W * dpr; cv.height = H * dpr;
   var x = cv.getContext("2d"); x.scale(dpr, dpr); x.clearRect(0, 0, W, H);
-  var v = c.wave.v, n = v.length, off = c.pv_off || 0, span = Math.max(1, c.win[1] - c.win[0]), sk = edSkips(ed);
-  if (!n) return;
-  var bw = Math.max(1, W / (c.wave.d / span * n) - 0.6);
-  for (var i = 0; i < n; i++) {
-    var tt = (i + 0.5) / n * c.wave.d, T = c.win[0] + off + tt, px = (off + tt) / span * W;
-    var inClip = T >= ed.start && T <= ed.end, cut = sk.some(function (p) { return T >= p[0] && T < p[1]; });
-    x.fillStyle = cut ? "rgba(255,77,94,.55)" : inClip ? "rgba(74,222,128,.9)" : "rgba(74,222,128,.28)";
-    var h = Math.max(1.5, v[i] * (H - 4));
-    x.fillRect(px - bw / 2, (H - h) / 2, bw, h);
+  var light = document.documentElement.getAttribute("data-mode") === "light";
+  var G = light ? "22,163,74" : "57,255,136", R = "255,77,94";
+  var v = c.wave.v, n = v.length, off = c.pv_off || 0, span = Math.max(1, c.win[1] - c.win[0]);
+  var base = H - 3, top = 3, X = function (T) { return (T - c.win[0]) / span * W; };
+  var pts = [];
+  for (var i = 0; i < n; i++) pts.push([(off + (i + 0.5) / n * c.wave.d) / span * W, base - v[i] * (base - top)]);
+  function mountains(rgb, a) {
+    if (!pts.length) return;
+    x.beginPath(); x.moveTo(pts[0][0], base);
+    x.lineTo(pts[0][0], pts[0][1]);
+    for (var k = 1; k < pts.length; k++) {
+      var mx = (pts[k - 1][0] + pts[k][0]) / 2, my = (pts[k - 1][1] + pts[k][1]) / 2;
+      x.quadraticCurveTo(pts[k - 1][0], pts[k - 1][1], mx, my);
+    }
+    var last = pts[pts.length - 1];
+    x.lineTo(last[0], last[1]); x.lineTo(last[0], base); x.closePath();
+    var gr = x.createLinearGradient(0, top, 0, base);
+    gr.addColorStop(0, "rgba(" + rgb + "," + (0.95 * a) + ")");
+    gr.addColorStop(1, "rgba(" + rgb + "," + (0.25 * a) + ")");
+    x.fillStyle = gr;
+    x.shadowColor = "rgba(" + rgb + "," + (0.8 * a) + ")"; x.shadowBlur = 8 * a;
+    x.fill();
+    x.shadowBlur = 0;
   }
+  function region(x0, x1, fn) {
+    if (x1 <= x0) return;
+    x.save(); x.beginPath(); x.rect(x0, 0, x1 - x0, H); x.clip(); fn(); x.restore();
+  }
+  var xs = X(ed.start), xe = X(ed.end);
+  region(0, xs, function () { mountains(G, 0.3); });
+  region(xe, W, function () { mountains(G, 0.3); });
+  region(xs, xe, function () { mountains(G, 1); });
+  edSkips(ed).forEach(function (p) {
+    var a = X(p[0]), b = X(p[1]);
+    region(a, b, function () { x.clearRect(a, 0, b - a, H); mountains(R, 0.8); });
+  });
+  // сама неоновая лента
+  x.fillStyle = "rgba(" + G + ",1)";
+  x.shadowColor = "rgba(" + G + ",.9)"; x.shadowBlur = 10;
+  x.fillRect(0, base - 1, W, 2.5);
+  x.shadowBlur = 4; x.fillRect(0, base - 1, W, 2.5);
+  x.shadowBlur = 0;
 }
 // Таймер плеера: где сейчас видео внутри клипа / длина клипа (вырезанные паузы не считаются)
 function nowT(c) { return c.win[0] + (c.pv_off || 0) + curVt(); }
