@@ -182,6 +182,8 @@ h2{margin:0;font-size:17px;font-weight:600}
 .tl .hd{position:absolute;top:0;bottom:0;width:16px;margin-left:-8px;z-index:3;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .tl .hd::after{content:"";width:6px;height:22px;border-radius:3px;background:#fff;box-shadow:0 0 0 2px #8a4bff,0 2px 8px rgba(0,0,0,.5)}
 .tl.drag .sel{box-shadow:0 0 22px rgba(169,116,255,.8)}
+.infob{width:30px;height:30px;border-radius:15px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.04);color:var(--soft);font:italic 700 15px Georgia,serif;flex-shrink:0}
+.infob.on{background:#fff;color:#0b0a0f;border-color:#fff}
 .trims{display:flex;gap:8px}
 .trims .tg{flex:1;display:flex;align-items:center;gap:6px;min-width:0}
 .trims .tg span{flex:1;font-size:12px;color:var(--mute);line-height:1.2}
@@ -1426,8 +1428,10 @@ function aiCard(c) {
     (a && !busy ? '<button class="chip sm" data-act="ai" data-v="refresh">' + t("aiMore") + "</button>" : "") + "</span></div>";
   if (busy) return h + '<div class="aiwait"><span class="spin"></span>' + (busy === "auto" ? t("aiAutoWait") : t("aiWait")) + "</div></section>";
   if (!a) {
-    return h + '<span class="meta">' + t("aiHint") + "</span>" +
-      '<button class="btn pri" style="height:46px" data-act="ai-auto">' + I.wand + t("aiAuto") + "</button></section>";
+    // кнопка поменьше, а что она делает — по «i» рядом
+    return h + '<div class="row" style="gap:8px"><button class="btn pri" style="height:38px;padding:0 16px;font-size:14px;border-radius:11px" data-act="ai-auto">' + I.wand + t("aiAuto") + "</button>" +
+      '<button class="infob' + (S.aiInfo ? " on" : "") + '" aria-label="info" data-act="ai-info">i</button></div>' +
+      (S.aiInfo ? '<span class="meta" style="white-space:normal;line-height:1.45">' + t("aiHint") + "</span>" : "") + "</section>";
   }
   var fmt = { crop: t("fCropS"), blur: t("fBlurS"), wide: t("fWideS"), split: t("fSplitS") }[a.format];
   var done = S.aiDone && S.aiDone.id === c.id ? S.aiDone : null;
@@ -2064,6 +2068,7 @@ function onClick(e) {
     }
     if (act === "ai") { askAi(c, el.dataset.v === "refresh" ? "refresh" : "idea"); return; }
     if (act === "ai-auto") { askAi(c, "auto"); return; }
+    if (act === "ai-info") { S.aiInfo = !S.aiInfo; haptic(); render(); return; }
     if (act === "split-reset") { ed.split = null; splitOf(c, ed); haptic(); saveEd(); render(); return; }
     if (act === "ai-apply") { haptic(); applyAndShow(c, c.ai, false); return; }
     if (act === "ai-skips") { ed.skipOff = !ed.skipOff; saveEd(); haptic(); render(); return; }
