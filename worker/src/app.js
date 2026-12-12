@@ -211,7 +211,9 @@ h2{margin:0;font-size:17px;font-weight:600}
 .infob{width:30px;height:30px;border-radius:15px;border:1px solid rgba(var(--fg),.22);background:rgba(var(--fg),.04);color:var(--soft);font:italic 700 15px Georgia,serif;flex-shrink:0}
 .infob.on{background:#fff;color:#0b0a0f;border-color:#fff}
 .tlx{align-items:center}
-.tt{display:flex;align-items:center;gap:8px;font-size:14px}
+.tt{display:flex;align-items:center;gap:6px;font-size:14px}
+.stb{width:30px;height:28px;border-radius:14px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;padding:0;flex-shrink:0}
+.wave{display:block;width:100%;height:30px;margin-top:-2px;border-radius:8px;background:rgba(74,222,128,.05);cursor:pointer}
 .scb{height:28px;min-width:36px;padding:0 9px;border-radius:9px;border:1px solid rgba(var(--fg),.16);background:rgba(var(--fg),.05);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600}
 .scb.on{background:var(--grad);color:var(--on);border-color:transparent}
 .tl .cutm{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#ff4d5e;box-shadow:0 0 6px #ff4d5e;z-index:4;pointer-events:none}
@@ -394,6 +396,8 @@ var root = document.getElementById("root");
 var layer = document.getElementById("layer");
 
 var I = {
+  back5: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>',
+  fwd5: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/></svg>',
   cut: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6L20 18M8.6 16.4L20 6"/></svg>',
   sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
   moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
@@ -1003,6 +1007,48 @@ function stageHtml(c, ed, maxW, maxH, main) {
 }
 function stageW() { return Math.min(window.innerWidth - 32, 528); }
 
+// Дорожка звука из превью: громкость кусочками (≈ 0,15 с), считается в телефоне один раз и запоминается
+function loadWave(c) {
+  if (!c || !c.mv || c.wave || S.pending["wave:" + c.id]) return;
+  var saved = loadJSON("wave:" + c.id, null);
+  if (saved && saved.v) { c.wave = saved; return; }
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  S.pending["wave:" + c.id] = 1;
+  fetch(c.mv).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+    return new Promise(function (ok, bad) { var ac = new AC(); ac.decodeAudioData(buf, function (a) { ok(a); try { ac.close(); } catch (e) {} }, bad); });
+  }).then(function (a) {
+    var ch = a.getChannelData(0), n = Math.max(40, Math.min(600, Math.round(a.duration / 0.15))), per = Math.floor(ch.length / n), v = [], mx = 0;
+    for (var i = 0; i < n; i++) {
+      var sum = 0;
+      for (var j = i * per; j < (i + 1) * per; j += 4) sum += ch[j] * ch[j];
+      var r = Math.sqrt(sum / Math.max(1, per / 4));
+      v.push(r); if (r > mx) mx = r;
+    }
+    c.wave = { d: a.duration, v: v.map(function (x) { return Math.round(Math.sqrt(x / (mx || 1)) * 100) / 100; }) };
+    saveJSON("wave:" + c.id, c.wave);
+    drawWave();
+  }).catch(function () { c.wave = { d: 0, v: [] }; }).then(function () { delete S.pending["wave:" + c.id]; });
+}
+function drawWave() {
+  var cv = document.getElementById("wave"), c = clipById(S.edit), ed = S.ed;
+  if (!cv || !c || !ed) return;
+  if (!c.wave) { loadWave(c); return; }
+  var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  var x = cv.getContext("2d"); x.scale(dpr, dpr); x.clearRect(0, 0, W, H);
+  var v = c.wave.v, n = v.length, off = c.pv_off || 0, span = Math.max(1, c.win[1] - c.win[0]), sk = edSkips(ed);
+  if (!n) return;
+  var bw = Math.max(1, W / (c.wave.d / span * n) - 0.6);
+  for (var i = 0; i < n; i++) {
+    var tt = (i + 0.5) / n * c.wave.d, T = c.win[0] + off + tt, px = (off + tt) / span * W;
+    var inClip = T >= ed.start && T <= ed.end, cut = sk.some(function (p) { return T >= p[0] && T < p[1]; });
+    x.fillStyle = cut ? "rgba(255,77,94,.55)" : inClip ? "rgba(74,222,128,.9)" : "rgba(74,222,128,.28)";
+    var h = Math.max(1.5, v[i] * (H - 4));
+    x.fillRect(px - bw / 2, (H - h) / 2, bw, h);
+  }
+}
 // Таймер плеера: где сейчас видео внутри клипа / длина клипа (вырезанные паузы не считаются)
 function nowT(c) { return c.win[0] + (c.pv_off || 0) + curVt(); }
 function clipPos(ed, T) {
@@ -1047,7 +1093,12 @@ function viewEditor() {
     edSkips(ed).map(function (p) { return '<span class="sk" style="left:' + pct(p[0]) + "%;width:" + (pct(p[1]) - pct(p[0])) + '%"></span>'; }).join("") +
     (S.cutA != null ? '<span class="cutm" style="left:' + pct(S.cutA) + '%"></span>' : "") +
     (c.mv ? '<span class="ph" id="ph"></span>' : "") + '</div>' +
-    '<div class="tlx"><span>0:00</span><span class="tt"><b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) + "</b>" +
+    // дорожка звука: где говорят, а где тишина — чтобы видеть, что вырезать
+    (c.mv ? '<canvas id="wave" class="wave" data-act="seek"></canvas>' : "") +
+    '<div class="tlx"><span>0:00</span><span class="tt">' +
+    (c.mv ? '<button class="stb" aria-label="−0.5 s" data-act="nudge" data-d="-0.5">' + I.back5 + "</button>" : "") +
+    '<b id="tllab" style="color:var(--acc)">' + tlLabel(c, ed) + "</b>" +
+    (c.mv ? '<button class="stb" aria-label="+0.5 s" data-act="nudge" data-d="0.5">' + I.fwd5 + "</button>" : "") +
     (c.mv ? '<button class="scb' + (S.cutA != null ? " on" : "") + '" id="scb" aria-label="' + t("cutT") + '" data-act="cut">' + scissorsHtml(c, ed) + "</button>" : "") +
     "</span><span>" + mmss(span) + "</span></div>" +
     // обрезка: края выделения на шкале тянутся пальцем, а здесь — точно по секунде
@@ -1407,7 +1458,7 @@ function render() {
     oldVid.className = newVid.className;
     newVid.parentNode.replaceChild(oldVid, newVid);  // то же видео — не перезагружаем, позиция и звук сохраняются
   } else if (oldVid) oldVid.pause();
-  bindPlayer(); syncPlayer();
+  bindPlayer(); syncPlayer(); drawWave();
   redrawSheet();
   if (S.tab === "list" && !S.open) viewResults();
   window.scrollTo(0, y);
@@ -1831,6 +1882,7 @@ root.addEventListener("pointermove", function (e) {
   var hs = document.getElementById("hd-start"), he = document.getElementById("hd-end");
   if (hs) hs.style.left = pc(ed.start); if (he) he.style.left = pc(ed.end);
   var lab = document.getElementById("tllab"); if (lab) lab.textContent = tlLabel(c, ed);
+  drawWave();
   var tv = document.getElementById("tv-" + tlDrag.w); if (tv) tv.textContent = mmss((tlDrag.w === "start" ? ed.start : ed.end) - c.win[0]);
   document.getElementById("tl").classList.add("drag");
   seekTo(tlDrag.w === "start" ? ed.start - c.win[0] : Math.max(ed.start - c.win[0], ed.end - c.win[0] - 0.1));
@@ -2113,6 +2165,11 @@ function onClick(e) {
       return;
     }
     if (act === "play") { togglePlay(); return; }
+    if (act === "nudge") {  // плеер на 0,5 с назад / вперёд — чтобы точно попасть в начало и конец паузы
+      var vn = document.getElementById("vid");
+      if (vn) { vn.pause(); seekTo((c.pv_off || 0) + vn.currentTime + Number(el.dataset.d)); haptic(); }
+      return;
+    }
     if (act === "cut") {
       var T = Math.round(nowT(c) * 100) / 100, hit = S.cutA == null && skipAt(ed, T);
       if (hit) {  // видео внутри вырезки — вернуть этот кусок
